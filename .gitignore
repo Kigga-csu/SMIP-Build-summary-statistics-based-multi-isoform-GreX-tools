@@ -1,28 +1,15 @@
-# Python
+# ----------------------------------------------------------------------
+# Python & R Caches
+# ----------------------------------------------------------------------
 __pycache__/
 *.py[cod]
-*$py.class
 *.so
-.Python
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-share/python-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-MANIFEST
+.DS_Store
+*.log
 
-# Data files
+# ----------------------------------------------------------------------
+# Ignore massive data files
+# ----------------------------------------------------------------------
 *.csv
 *.tsv
 *.h5
@@ -32,22 +19,19 @@ MANIFEST
 data/
 cache/
 
-# Environments
-.env
-.venv
-env/
-venv/
-ENV/
-env.bak/
-venv.bak/
+# ----------------------------------------------------------------------
+# White-list only specific directories (Ignore everything else)
+# ----------------------------------------------------------------------
+# 1. Ignore everything in the root
+/*
+# 2. Whitelist smip tool code
+!/smip/
+# 3. Whitelist gemini_code folder itself (so we can enter it)
+!/gemini_code/
+# 4. Whitelist .gitignore
+!/.gitignore
 
-# IDEs and Editors
-.vscode/
-.idea/
-*.swp
-*.swo
-.DS_Store
-
-# Logs
-*.log
-*.sqlite
+# 5. Inside gemini_code, ignore everything
+/gemini_code/*
+# 6. Except the benchmark folder
+!/gemini_code/benchmark/
