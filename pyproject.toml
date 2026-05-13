@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "smip"
+version = "0.1.0"
+description = "Summary-level Multivariate Isoform Prediction"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "scipy",
+    "pandas",
+    "scikit-learn",
+    "pyyaml",
+    "typer",
+    "pytest",
+    "matplotlib"
+]
+
+[project.scripts]
+smip = "smip.cli:main"
+
+# === 添加以下内容以修复报错 ===
+[tool.setuptools]
+# 显式指定只有 smip 目录才是你的 Python 包
+packages = ["smip"]
+
+# 如果 smip 目录下还有子包，建议使用这种写法：
+# [tool.setuptools.packages.find]
+# include = ["smip*"]

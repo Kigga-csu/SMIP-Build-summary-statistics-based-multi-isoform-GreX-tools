@@ -1,0 +1,6 @@
+library(glmnet)
+set.seed(42)
+X = matrix(rnorm(100 * 10), 100, 10)
+Y = cbind(X[,1] + rnorm(100), -2 * X[,1] + 3 * X[,2] + rnorm(100))
+fit = cv.glmnet(X, Y, family="mgaussian")
+coef(fit, s="lambda.min")

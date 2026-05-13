@@ -1,0 +1,1214 @@
+You are code builder, AI assistant. Build a research-grade Python pipeline named SMIP: Summary-level Multivariate Isoform Prediction.
+
+Goal:
+Implement and validate a summary-level multivariate isoform prediction framework that reconstructs isoTWAS-like upstream multi-response GReX weights from:
+1. transcript-level isoform abundance QTL summary statistics or interpretable usage contrast QTL summary statistics;
+2. LD reference matrices;
+3. isoform / contrast covariance matrices;
+4. optional residual precision matrices.
+
+Important scope:
+- Do NOT implement downstream TWAS association, GWAS integration, trait mapping, colocalization, fine-mapping of traits, or external validation.
+- Do NOT require individual-level genotype-expression paired data for the main fitting pipeline.
+- You may generate individual-level synthetic data only inside simulations to verify that the summary likelihood recovers the same objective as the individual-level likelihood.
+- The core deliverable is a reusable pipeline that fits gene-level SNP-to-multiple-isoform prediction weights B_g.
+
+Scientific objective:
+For each gene g, estimate a coefficient matrix:
+
+    B_g in R^{p_g x q_g}
+
+where:
+- p_g = number of cis-SNPs for gene g;
+- q_g = number of response features, either isoforms or isoform usage contrast axes.
+
+The model is:
+
+    U_g = X_g B_g + E_g
+
+where:
+- X_g is genotype matrix, not observed in real summary-only fitting;
+- U_g is transformed isoform abundance / usage response matrix;
+- E_g has residual covariance Sigma_E,g and precision Omega_g = Sigma_E,g^{-1}.
+
+Use the sufficient-statistics identity:
+
+    R_g = X_g^T X_g / n
+    C_g = X_g^T U_g / n
+    S_g = U_g^T U_g / n
+
+Then the individual-level Gaussian multi-response loss can be written using only R_g, C_g, S_g:
+
+    L(B, Omega)
+    =
+    n/2 * [
+        - log |Omega|
+        + tr{
+            Omega * (
+                S - C^T B - B^T C + B^T R B
+            )
+          }
+    ]
+
+For fixed Omega, the B-dependent part is:
+
+    0.5 * tr{ (B^T R B - 2 B^T C) Omega }
+
+This is the core SMIP summary likelihood. All estimators must be derived from this form, not implemented as unrelated modules.
+
+Build the project as a clean Python package.
+
+Recommended project structure:
+
+    smip/
+      __init__.py
+      cli.py
+      io.py
+      qc.py
+      transforms.py
+      stats.py
+      ld.py
+      objectives.py
+      optim.py
+      models/
+        __init__.py
+        base.py
+        univariate.py
+        smip_sg.py
+        smip_mrce.py
+        smip_msusie.py
+        ridge.py
+      selection.py
+      simulation.py
+      validation.py
+      reporting.py
+      plotting.py
+      utils.py
+
+    tests/
+      test_summary_likelihood.py
+      test_transforms.py
+      test_optim.py
+      test_simulation_recovery.py
+      test_mrce.py
+      test_msusie.py
+
+    examples/
+      config_smip.yaml
+      config_simulation.yaml
+      run_toy_pipeline.sh
+
+    pyproject.toml
+    README.md
+
+Use Python >= 3.10.
+Use only common scientific packages:
+- numpy
+- scipy
+- pandas
+- scikit-learn
+- pyyaml
+- typer or argparse
+- pytest
+- matplotlib
+
+Do not require R.
+Do not require internet.
+Make all random operations reproducible with explicit seeds.
+
+============================================================
+1. INPUT DATA FORMAT
+============================================================
+
+Implement flexible file readers, but define canonical internal formats.
+
+1.1 QTL summary input
+
+Accept a long-format TSV/CSV with columns:
+
+    gene_id
+    feature_id
+    snp_id
+    chr
+    pos
+    effect_allele
+    other_allele
+    beta              optional
+    se                optional
+    z                 optional
+    n                 required unless global n supplied
+    maf               optional
+    phenotype_sd      optional
+    genotype_sd       optional
+    feature_type      optional; one of isoform, abundance_axis, usage_axis, contrast
+
+At minimum, each SNP-feature pair must have one of:
+- standardized beta;
+- beta + sd information;
+- z-score + n.
+
+Implement conversion to C:
+
+Case A: z-score available and standardized approximation requested:
+
+    C_jk = z_jk / sqrt(n_jk)
+
+Case B: exact correlation approximation:
+
+    C_jk = z_jk / sqrt(z_jk^2 + n_jk - 2)
+
+Case C: standardized beta already available:
+
+    C_jk = beta_jk
+
+Case D: unstandardized beta:
+
+    C_jk = beta_jk * sd(X_j) / sd(U_k)
+
+where:
+
+    sd(X_j) = sqrt(2 * maf_j * (1 - maf_j))
+
+if genotype_sd is missing and maf is available.
+
+Expose this via:
+
+    smip.stats.build_C_from_summary(summary_df, method="z_sqrt_n" | "z_exact" | "beta_standardized" | "beta_unstandardized")
+
+Return:
+- C matrix, shape p x K;
+- SNP order;
+- feature order;
+- per-feature sample sizes;
+- QC diagnostics.
+
+1.2 LD input
+
+Accept per-gene LD matrices in .npz, .npy, .csv, .tsv, or parquet-like table.
+
+Canonical internal object:
+
+    R_g: p x p symmetric matrix
+    snp_order: list[str]
+
+Implement:
+
+    smip.ld.load_ld(...)
+    smip.ld.align_ld_to_summary(...)
+    smip.ld.shrink_ld(R, rho)
+    smip.ld.nearest_psd(R, epsilon)
+    smip.ld.normalize_ld(R)
+
+Required QC:
+- symmetry check;
+- diagonal approximately 1;
+- missing SNPs;
+- duplicated SNPs;
+- non-finite entries;
+- minimum eigenvalue;
+- condition number;
+- PSD repair if requested.
+
+LD shrinkage:
+
+    R_rho = (1 - rho) R + rho I
+
+1.3 Covariance input
+
+Accept per-gene response covariance S:
+
+    S_g = U_g^T U_g / n
+
+or covariance matrix of isoform abundance / usage features.
+
+Canonical internal object:
+
+    S_g: K x K or q x q matrix
+    feature_order: list[str]
+
+Implement:
+- load covariance from wide matrix;
+- load covariance from long triples;
+- compute covariance from response matrix if raw expression matrix is supplied;
+- align feature order to C.
+
+If S is missing, allow:
+- S = identity for fitting models that do not need covariance;
+- but issue a warning that MRCE and residual likelihood criteria are disabled or approximate.
+
+1.4 Optional precision input
+
+Accept optional Omega_g matrix.
+If not supplied, estimate initial Omega from S:
+
+    Sigma0 = shrink_covariance(S, eta)
+    Omega0 = inv_psd(Sigma0)
+
+where:
+
+    Sigma_eta = (1 - eta) S + eta * diag(diag(S)) + epsilon I
+
+Implement:
+    smip.stats.shrink_covariance(S, eta, epsilon)
+    smip.stats.safe_inverse_psd(Sigma)
+
+============================================================
+2. RESPONSE SPACE TRANSFORMS
+============================================================
+
+Implement response transforms so that abundance and usage models are unified.
+
+2.1 Identity transform
+
+    U = Y
+    T = I_K
+    C_U = C_Y
+    S_U = S_Y
+
+2.2 Abundance + usage orthogonal transform
+
+For K isoforms, construct an orthonormal basis:
+
+    H = [h0, A]
+
+where:
+
+    h0 = 1_K / sqrt(K)
+    A^T 1_K = 0
+    A^T A = I_{K-1}
+
+Use a Helmert basis for A.
+
+Then:
+
+    U = Y H
+    C_U = C_Y H
+    S_U = H^T S_Y H
+
+The first axis is total abundance-like.
+The remaining K-1 axes are isoform-switching / usage-like contrast axes.
+
+Implement:
+
+    smip.transforms.helmert_basis(K)
+    smip.transforms.abundance_usage_transform(C, S)
+
+Return transformed C, S, transform matrix H, feature names.
+
+2.3 Contrast-only usage model
+
+If modeling only usage axes:
+
+    U = Y A
+    C_U = C_Y A
+    S_U = A^T S_Y A
+
+Implement:
+
+    smip.transforms.usage_contrast_transform(C, S, basis="helmert")
+
+2.4 Already contrast-level summary
+
+If the QTL summary is already computed for interpretable usage contrast features, do not transform C.
+Only validate that S feature names match C feature names.
+
+2.5 CLR / ILR warning
+
+For relative usage proportions:
+
+    P_ik = Y_ik / sum_l Y_il
+
+Nonlinear log-ratio transforms such as CLR/ILR cannot be recovered by simply multiplying raw abundance C by a contrast matrix unless the summary was computed on the transformed phenotype.
+
+Implement:
+- a strict mode that refuses to convert raw abundance summary to CLR/ILR summary;
+- an allow_linear_contrast mode only for linear transforms.
+
+============================================================
+3. CORE OBJECTIVES
+============================================================
+
+Implement a central objective module.
+
+3.1 Summary residual covariance
+
+For any B:
+
+    Sigma_E_hat(B)
+    =
+    S - C^T B - B^T C + B^T R B
+
+Implement:
+
+    smip.objectives.residual_covariance(B, R, C, S)
+
+Ensure the output is symmetrized:
+
+    Sigma = 0.5 * (Sigma + Sigma.T)
+
+Optionally project to PSD for diagnostics, but do not silently alter it during scoring unless requested.
+
+3.2 Fixed-Omega B loss
+
+For fixed Omega:
+
+    f(B)
+    =
+    0.5 * tr{ (B^T R B - 2 B^T C) Omega }
+
+Gradient:
+
+    grad_B f
+    =
+    R B Omega - C Omega
+
+If adding ridge in the smooth loss:
+
+    f_ridge(B)
+    =
+    f(B) + 0.5 * lambda_r * tr(B^T B Omega)
+
+Gradient:
+
+    grad_B f_ridge
+    =
+    R B Omega - C Omega + lambda_r * B Omega
+
+Implement:
+
+    smip.objectives.loss_fixed_omega(B, R, C, Omega, lambda_r=0.0)
+    smip.objectives.grad_fixed_omega(B, R, C, Omega, lambda_r=0.0)
+
+3.3 Fixed-Omega sparse-group objective
+
+Main estimator:
+
+    B_hat
+    =
+    argmin_B [
+        0.5 * tr{ (B^T R B - 2 B^T C) Omega }
+        + lambda_g * sum_j ||B[j, :]||_2
+        + lambda_s * ||B||_1
+        + 0.5 * lambda_r * tr(B^T B Omega)
+    ]
+
+Use Euclidean row group norm for the first implementation.
+Keep hooks for Omega-metric group norm, but do not make it the default.
+
+============================================================
+4. OPTIMIZATION
+============================================================
+
+4.1 Sparse-group proximal operator
+
+Implement row-wise sparse-group proximal operator:
+
+Input:
+    Z: p x q
+    alpha_l1: float
+    alpha_group: float
+
+Step:
+1. Elementwise soft threshold:
+
+    W_jk = sign(Z_jk) * max(|Z_jk| - alpha_l1, 0)
+
+2. Row group shrink:
+
+    if ||W_j||_2 <= alpha_group:
+        B_j = 0
+    else:
+        B_j = (1 - alpha_group / ||W_j||_2) * W_j
+
+Implement:
+
+    smip.optim.prox_sparse_group_rows(Z, alpha_l1, alpha_group)
+
+4.2 FISTA solver
+
+Implement FISTA for fixed-Omega sparse-group SMIP.
+
+Lipschitz estimate:
+
+    L <= lambda_max(R) * lambda_max(Omega) + lambda_r * lambda_max(Omega)
+
+If eigenvalue computation fails, use scipy.sparse.linalg.eigsh or power iteration.
+Add small floor.
+
+Algorithm:
+- initialize B = zeros or warm start;
+- for t in max_iter:
+    grad = grad_fixed_omega(Y, R, C, Omega, lambda_r)
+    Z = Y - grad / L
+    B_next = prox_sparse_group_rows(
+        Z,
+        alpha_l1=lambda_s / L,
+        alpha_group=lambda_g / L
+    )
+    FISTA momentum update
+    check relative objective decrease and relative parameter change
+- return B, objective trace, convergence diagnostics.
+
+Implement:
+
+    smip.optim.fit_sparse_group_fista(R, C, Omega, lambda_g, lambda_s, lambda_r, max_iter, tol, warm_start=None)
+
+4.3 Coordinate descent for univariate baselines
+
+Implement per-response summary ridge / lasso / elastic net baselines:
+
+For each k:
+
+    min_b 0.5 b^T R b - b^T C[:, k] + penalties
+
+Implement at least:
+- ridge closed form:
+
+    b = solve(R + lambda_r I, C[:, k])
+
+- lasso / elastic net coordinate descent if feasible;
+- otherwise use sklearn Lasso on pseudo-data is NOT acceptable because we do not have X.
+
+Implement direct summary coordinate descent:
+
+For objective:
+
+    0.5 b^T R b - b^T c + lambda_1 ||b||_1 + 0.5 lambda_2 ||b||_2^2
+
+Coordinate update:
+
+    z_j = c_j - sum_{l != j} R_jl b_l
+
+    b_j = soft_threshold(z_j, lambda_1) / (R_jj + lambda_2)
+
+Expose:
+
+    smip.models.univariate.fit_summary_elastic_net(R, c, lambda_l1, lambda_l2)
+
+============================================================
+5. MODELS TO IMPLEMENT
+============================================================
+
+5.1 Baseline: univariate summary elastic net
+
+Fit each response feature independently.
+
+Class:
+
+    SummaryUnivariateElasticNet
+
+Methods:
+    fit(R, C)
+    predict_weights()
+    score_summary(R, C, S)
+    get_params()
+
+5.2 SMIP-MVEnet
+
+Penalty:
+
+    lambda_g * sum_j ||B[j, :]||_2
+    + 0.5 * lambda_r * ||B||_F^2
+
+This is sparse-group model with lambda_s = 0 and Omega = I.
+
+Class:
+
+    SMIPMVEnet
+
+5.3 SMIP sparse-group
+
+Penalty:
+
+    lambda_g * sum_j ||B[j, :]||_2
+    + lambda_s * ||B||_1
+    + 0.5 * lambda_r * ||B||_F^2
+
+Omega = I.
+
+Class:
+
+    SMIPSparseGroup
+
+5.4 SMIP sparse-group with fixed Omega
+
+Objective:
+
+    0.5 * tr{(B^T R B - 2B^T C) Omega}
+    + lambda_g * sum_j ||B[j, :]||_2
+    + lambda_s * ||B||_1
+    + 0.5 * lambda_r * tr(B^T B Omega)
+
+Class:
+
+    SMIPSparseGroupOmega
+
+5.5 SMIP-MRCE
+
+Alternating summary MRCE-like model.
+
+Inputs:
+    R, C, S
+    initial Omega from shrinkage inverse of S
+
+Repeat:
+1. Update B using fixed-Omega sparse-group FISTA.
+2. Compute residual covariance:
+
+    Sigma_E = S - C^T B - B^T C + B^T R B
+
+3. Shrink / repair Sigma_E.
+4. Update Omega using graphical lasso:
+
+    Omega = graphical_lasso(Sigma_E, alpha=lambda_omega)
+
+Use sklearn.covariance.graphical_lasso if available.
+If graphical_lasso fails, fall back to safe inverse of shrunken covariance.
+
+Class:
+
+    SMIPMRCE
+
+Stopping:
+- relative change in B;
+- relative change in Omega;
+- max iterations.
+
+Output:
+- B;
+- Sigma_E;
+- Omega;
+- convergence diagnostics.
+
+5.6 Optional Bayesian prototype: SMIP-MSuSiE
+
+Implement a prototype multi-response RSS-SuSiE-like model.
+
+Representation:
+
+    B = sum_{l=1}^L B_l
+    B_l = e_{s_l} a_l^T
+
+where each single effect selects one SNP row and has a q-dimensional effect vector.
+
+Summary likelihood:
+
+    C | B, R, Omega ~ MatrixNormal(RB, R/n, Omega^{-1})
+
+For each IBSS step l:
+1. Compute residual summary:
+
+    D_minus_l = C - R * sum_{m != l} E[B_m]
+
+2. For each SNP j:
+    d_j = D_minus_l[j, :]^T
+
+    posterior precision:
+        A_j = V_l^{-1} + n * R_jj * Omega
+
+    posterior mean:
+        m_j = A_j^{-1} * n * Omega * d_j
+
+    log Bayes factor:
+        logBF_j =
+            -0.5 log|V_l|
+            -0.5 log|A_j|
+            +0.5 * (n Omega d_j)^T A_j^{-1} (n Omega d_j)
+
+3. PIP for effect l:
+
+    alpha_j = softmax(log pi_j + logBF_j)
+
+4. Update E[B_l][j, :] = alpha_j * m_j^T
+
+Use diagonal V_l = sigma_a_l^2 I_q by default.
+Allow empirical grid over sigma_a_l.
+
+Class:
+
+    SMIPMSuSiE
+
+Output:
+- posterior mean B;
+- row PIP = 1 - prod_l (1 - alpha_{j,l});
+- credible sets per single effect;
+- ELBO-like trace if implemented;
+- convergence diagnostics.
+
+5.7 Optional infinitesimal ridge layer
+
+Implement:
+
+    B = B_sparse + B_poly
+
+Given sparse component B_sparse:
+
+    B_poly = solve(R + kappa I, C - R B_sparse)
+
+For multi-response Omega, this formula remains acceptable as a ridge correction prototype.
+Grid over kappa.
+
+Class:
+
+    SMIPMSuSiERidge
+
+============================================================
+6. MODEL SELECTION WITHOUT EXTERNAL VALIDATION
+============================================================
+
+Do not implement external validation.
+
+Implement summary-only selection criteria.
+
+6.1 Residual covariance score
+
+For fitted B:
+
+    Sigma_E(B) = S - C^T B - B^T C + B^T R B
+
+If Sigma_E is PSD:
+
+    score_likelihood =
+        logdet(Sigma_E + epsilon I)
+
+or, when using fixed Omega0:
+
+    score_fixed_omega =
+        logdet_safe(Sigma_E)
+        + tr(Omega0 Sigma_E)
+
+Implement both.
+
+6.2 EBIC-like penalty
+
+Approximate degrees of freedom:
+
+Option A:
+    df_element = number of nonzero B_jk
+
+Option B:
+    df_row = q * number of nonzero SNP rows
+
+Use configurable df mode.
+
+EBIC:
+
+    EBIC = n * score + log(n) * df + 2 * gamma * log(p * q) * df
+
+Use gamma default 0.5.
+
+6.3 Summary apparent R2
+
+For response k:
+
+    var_pred_k = b_k^T R b_k
+    cov_pred_obs_k = b_k^T C[:, k]
+    var_obs_k = S[k, k]
+
+    R2_app_k =
+        cov_pred_obs_k^2 / (var_pred_k * var_obs_k)
+
+Residual version:
+
+    R2_res_k =
+        1 - Sigma_E[k, k] / S[k, k]
+
+Adjusted:
+
+    R2_adj_k =
+        1 - (1 - R2_res_k) * (n - 1) / max(n - df_k - 1, 1)
+
+Clamp only for reporting, not for model selection:
+    reported_R2 = min(max(R2, -inf), 1)
+
+6.4 Grid search
+
+Implement configurable grid search over:
+- lambda_g
+- lambda_s
+- lambda_r
+- rho for LD shrinkage
+- eta for covariance shrinkage
+- lambda_omega for MRCE
+- L and prior variance for MSuSiE
+- kappa for ridge layer
+
+Use warm starts where possible.
+
+Return model table:
+    gene_id
+    transform_mode
+    model_name
+    hyperparameters
+    objective
+    EBIC
+    mean_R2_app
+    mean_R2_res
+    mean_R2_adj
+    number_nonzero_rows
+    number_nonzero_elements
+    convergence_status
+    warnings
+
+============================================================
+7. SIMULATION AND INTERNAL VALIDATION
+============================================================
+
+Implement all validation using synthetic data and summary statistics only.
+Do NOT implement external validation.
+
+7.1 Synthetic data generator
+
+Function:
+
+    simulate_gene_data(
+        n,
+        p,
+        K,
+        architecture,
+        h2,
+        p_causal,
+        p_shared,
+        residual_corr,
+        ld_structure,
+        seed
+    )
+
+Generate:
+- genotype-like X with LD;
+- true B;
+- residual E with covariance Sigma_E;
+- Y = X B + E;
+- standardized X and Y;
+- R = X^T X / n;
+- C = X^T Y / n;
+- S = Y^T Y / n.
+
+LD structures:
+- block AR(1);
+- random block LD;
+- near-collinear SNPs;
+- identity LD.
+
+Architectures:
+1. null:
+    B = 0
+2. shared sparse:
+    causal SNP rows affect multiple isoforms
+3. isoform-specific sparse:
+    causal SNPs affect only one or few isoforms
+4. mixed sparse-group:
+    mixture of shared and isoform-specific effects
+5. dense infinitesimal:
+    many small SNP effects
+6. sparse + infinitesimal:
+    large sparse rows plus weak polygenic background
+7. switching:
+    SNPs affect isoforms in opposite directions, preserving total expression
+8. abundance-only:
+    SNPs affect all isoforms in same direction
+
+7.2 Core mathematical equivalence test
+
+Test that individual-level loss and summary loss differ only by a constant.
+
+For random B:
+
+    individual_loss = ||Y - X B||_F^2 / (2n)
+
+    summary_loss =
+        0.5 * tr(B^T R B) - tr(B^T C)
+
+Verify:
+
+    individual_loss - summary_loss
+    =
+    0.5 * tr(S)
+
+within numerical tolerance.
+
+For Omega:
+
+    individual_loss_omega =
+        0.5 * tr(Omega * ((Y-XB)^T(Y-XB)/n))
+
+    summary_loss_omega =
+        0.5 * tr(Omega * (S - C^T B - B^T C + B^T R B))
+
+Verify equality.
+
+This test is mandatory.
+
+7.3 Recovery tests
+
+For simulated data, compare:
+- univariate summary elastic net;
+- SMIP-MVEnet;
+- SMIP-sparse-group;
+- SMIP-sparse-group-Omega;
+- SMIP-MRCE;
+- SMIP-MSuSiE if implemented;
+- SMIP-MSuSiE-ridge if implemented.
+
+Metrics:
+- Frobenius error: ||B_hat - B_true||_F
+- row support AUC / F1
+- element support AUC / F1
+- prediction R2 on simulated data:
+    cor^2(X B_hat[:, k], Y[:, k])
+- total-expression R2:
+    cor^2(sum_k X B_hat[:, k], sum_k Y[:, k])
+- usage-axis R2 for contrast models
+- residual covariance error:
+    ||Sigma_E_hat - Sigma_E_true||_F
+- Omega error if applicable
+- runtime
+
+Expected qualitative checks:
+- SMIP sparse-group should outperform univariate models when p_shared is high.
+- Sparse-group should not collapse when effects are isoform-specific.
+- Fixed-Omega or MRCE should improve or stabilize estimates when residual_corr is high.
+- MSuSiE-ridge should help under sparse + infinitesimal architecture.
+- Under null B=0, selected rows should be low and R2 should not inflate badly.
+
+7.4 Contrast-space validation
+
+Simulate isoform abundance Y with K isoforms.
+
+Create orthogonal transform:
+
+    H = [total axis, usage axes]
+
+Verify:
+
+    C_U = C_Y H
+    S_U = H^T S_Y H
+
+Fit SMIP in U-space.
+
+Check:
+- transformed summary loss matches individual transformed loss;
+- switching architecture is better captured in usage axes than raw isoform axes;
+- inverse transform for linear abundance mode works:
+
+    B_Y = B_U H^T
+
+7.5 Negative controls
+
+Implement these controls:
+
+A. Shuffle isoform covariance:
+    permute rows/columns of S or Omega relative to C.
+    Expected: Omega-based gain should disappear or degrade.
+
+B. Permute C columns:
+    break SNP-isoform pairing.
+    Expected: prediction R2 and support recovery should collapse.
+
+C. Random contrast:
+    use random non-interpretable contrast basis.
+    Expected: usage-specific interpretability metrics degrade.
+
+D. LD mismatch:
+    perturb R by mixing with wrong LD:
+        R_bad = (1 - alpha) R_true + alpha R_wrong
+    Expected: performance degrades smoothly with alpha.
+
+E. Null simulation:
+    B_true = 0.
+    Expected: low false-positive row selection and low R2.
+
+7.6 Sensitivity grid
+
+Implement a simulation runner over:
+- n: 200, 500, 1000, 5000
+- p: 100, 500, 1000
+- K: 2, 3, 5, 10
+- p_causal: 0.005, 0.01, 0.05
+- p_shared: 0, 0.25, 0.5, 0.75, 1
+- h2: 0.005, 0.01, 0.05, 0.1
+- residual_corr: 0, 0.25, 0.5, 0.75
+- LD mismatch alpha: 0, 0.1, 0.25, 0.5
+
+Keep default toy grid small enough to run quickly.
+Allow full grid from config.
+
+============================================================
+8. PIPELINE CLI
+============================================================
+
+Implement a command-line interface.
+
+Commands:
+
+1. Prepare summary matrices:
+
+    smip prepare \
+      --qtl-summary qtl.tsv \
+      --ld-dir ld/ \
+      --covariance-dir cov/ \
+      --gene-list genes.txt \
+      --out-dir prepared/ \
+      --c-method z_sqrt_n \
+      --ld-rho 0.05 \
+      --transform abundance_usage
+
+Output:
+    prepared/{gene_id}/C.npy
+    prepared/{gene_id}/R.npy
+    prepared/{gene_id}/S.npy
+    prepared/{gene_id}/metadata.json
+    prepared/qc_summary.tsv
+
+2. Fit models:
+
+    smip fit \
+      --prepared-dir prepared/ \
+      --config examples/config_smip.yaml \
+      --out-dir results/
+
+Output:
+    results/{gene_id}/weights.tsv
+    results/{gene_id}/B.npy
+    results/{gene_id}/Sigma_E.npy
+    results/{gene_id}/Omega.npy
+    results/{gene_id}/model_selection.tsv
+    results/{gene_id}/diagnostics.json
+    results/all_models.tsv
+    results/best_models.tsv
+
+3. Simulate:
+
+    smip simulate \
+      --config examples/config_simulation.yaml \
+      --out-dir sim_data/
+
+Output:
+    sim_data/{scenario}/X.npy
+    sim_data/{scenario}/Y.npy
+    sim_data/{scenario}/R.npy
+    sim_data/{scenario}/C.npy
+    sim_data/{scenario}/S.npy
+    sim_data/{scenario}/B_true.npy
+    sim_data/{scenario}/Sigma_E_true.npy
+    sim_data/{scenario}/metadata.json
+
+4. Validate:
+
+    smip validate \
+      --sim-dir sim_data/ \
+      --config examples/config_smip.yaml \
+      --out-dir validation/
+
+Output:
+    validation/metrics.tsv
+    validation/model_comparison.tsv
+    validation/negative_controls.tsv
+    validation/sensitivity_summary.tsv
+    validation/plots/
+    validation/report.md
+
+5. Run toy end-to-end demo:
+
+    smip demo --out-dir demo_results/
+
+This should:
+- simulate a small gene;
+- fit univariate, SMIP-SG, SMIP-SG-Omega, MRCE;
+- run summary equivalence tests;
+- generate weights and metrics.
+
+============================================================
+9. CONFIG FILE
+============================================================
+
+Create example config YAML.
+
+Example:
+
+    seed: 123
+    n_jobs: 1
+
+    data:
+      c_method: "z_sqrt_n"
+      transform: "abundance_usage"
+      strict_clr: true
+
+    ld:
+      rho_grid: [0.01, 0.05, 0.1]
+      nearest_psd: true
+      epsilon: 1.0e-6
+
+    covariance:
+      eta_grid: [0.05, 0.1, 0.25]
+      epsilon: 1.0e-6
+
+    models:
+      run_univariate: true
+      run_mvenet: true
+      run_sparse_group: true
+      run_sparse_group_omega: true
+      run_mrce: true
+      run_msusie: false
+      run_msusie_ridge: false
+
+    hyperparameters:
+      lambda_g_grid: [0.001, 0.003, 0.01, 0.03, 0.1]
+      lambda_s_grid: [0.0, 0.001, 0.003, 0.01]
+      lambda_r_grid: [0.001, 0.01, 0.1, 1.0]
+      lambda_omega_grid: [0.01, 0.05, 0.1]
+      msusie_L_grid: [1, 3, 5, 10]
+      msusie_prior_var_grid: [0.001, 0.01, 0.1]
+      ridge_kappa_grid: [0.01, 0.1, 1.0, 10.0]
+
+    optimization:
+      max_iter: 5000
+      tol: 1.0e-6
+      mrce_max_iter: 20
+      verbose: true
+
+    selection:
+      criterion: "EBIC"
+      gamma: 0.5
+      df_mode: "row"
+      min_r2_adj: 0.0
+
+============================================================
+10. REPORTING
+============================================================
+
+Generate Markdown and TSV summaries.
+
+For each simulation scenario, report:
+- best model by EBIC;
+- model ranking;
+- mean and median R2;
+- Frobenius error;
+- support recovery;
+- nonzero rows/elements;
+- convergence status;
+- whether expected qualitative check passed.
+
+Generate plots:
+- model comparison barplots;
+- R2 by architecture;
+- support recovery by p_shared;
+- effect of residual_corr;
+- effect of LD mismatch;
+- negative control summary;
+- objective convergence traces.
+
+Use matplotlib only.
+
+============================================================
+11. TESTS
+============================================================
+
+Write pytest tests.
+
+Mandatory tests:
+
+1. test_summary_likelihood_equivalence:
+    individual-level and summary-level losses match.
+
+2. test_omega_summary_likelihood_equivalence:
+    Omega-weighted individual and summary losses match.
+
+3. test_C_transform:
+    C_U = C_Y @ H and S_U = H.T @ S_Y @ H.
+
+4. test_ld_shrinkage_psd:
+    shrunk LD matrix is symmetric PSD.
+
+5. test_sparse_group_prox:
+    row thresholding behaves correctly.
+
+6. test_fista_decreases_objective:
+    objective decreases or remains stable.
+
+7. test_univariate_summary_ridge:
+    ridge solution equals closed-form solve.
+
+8. test_mrce_residual_covariance:
+    Sigma_E(B) is symmetric and finite.
+
+9. test_simulation_shared_architecture:
+    SMIP sparse-group beats or matches univariate baseline in shared sparse simulation.
+
+10. test_null_no_inflation:
+    under B_true = 0, model does not select many rows at default penalty.
+
+Keep tests lightweight.
+
+============================================================
+12. IMPLEMENTATION PRIORITY
+============================================================
+
+Implement in this order:
+
+Phase 1:
+- io.py
+- ld.py
+- stats.py
+- transforms.py
+- objectives.py
+- optim.py
+- univariate baseline
+- SMIP sparse-group
+- simulation generator
+- equivalence tests
+
+Phase 2:
+- fixed-Omega model
+- MRCE alternating model
+- model selection
+- CLI prepare / fit / simulate / validate
+- reporting
+
+Phase 3:
+- MSuSiE prototype
+- MSuSiE-ridge
+- negative controls
+- full sensitivity runner
+
+Do not over-engineer before Phase 1 tests pass.
+
+============================================================
+13. README CONTENT
+============================================================
+
+Write README with:
+- method overview;
+- mathematical derivation;
+- required inputs;
+- example commands;
+- explanation of output files;
+- simulation validation instructions;
+- limitations.
+
+Explicitly state:
+SMIP fits upstream isoform-level prediction weights from summary-level QTL data. It does not perform TWAS association testing or external validation in this implementation.
+
+============================================================
+14. ACCEPTANCE CRITERIA
+============================================================
+
+The project is complete when:
+
+1. `pytest` passes.
+2. `smip demo --out-dir demo_results/` runs successfully.
+3. The demo produces:
+   - fitted B matrices;
+   - model selection table;
+   - simulation metrics;
+   - summary-likelihood equivalence report.
+4. In the default shared-architecture simulation, SMIP sparse-group or SMIP sparse-group-Omega performs better than univariate summary elastic net by at least one of:
+   - lower Frobenius error;
+   - higher prediction R2;
+   - better row support F1.
+5. In null simulation, default selected row count is low.
+6. In contrast simulation, C and S transforms pass exact algebraic checks.
+7. MRCE runs without numerical failure on toy simulations and returns finite Omega.
+8. All output tables are documented and reproducible.
+
+Build this as a clean, testable, research prototype. Prefer correctness, transparency, numerical diagnostics, and modularity over speed.

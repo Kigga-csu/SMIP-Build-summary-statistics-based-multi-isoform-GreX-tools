@@ -1,0 +1,1056 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SMIP Simulation Strategy Report</title>
+<style>
+  :root {
+    --blue:   #1a4a8a;
+    --teal:   #0d7377;
+    --green:  #14a085;
+    --amber:  #d4840a;
+    --red:    #b83232;
+    --purple: #6b3fa0;
+    --light:  #f4f7fc;
+    --border: #d0d8e8;
+    --text:   #1e2533;
+    --muted:  #5a6478;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: #eef1f7;
+    color: var(--text);
+    line-height: 1.65;
+    font-size: 15px;
+  }
+  /* ── layout ── */
+  .page { max-width: 1120px; margin: 0 auto; padding: 32px 24px 64px; }
+  /* ── header ── */
+  .report-header {
+    background: linear-gradient(135deg, var(--blue) 0%, var(--teal) 100%);
+    color: white;
+    border-radius: 12px;
+    padding: 40px 48px 36px;
+    margin-bottom: 36px;
+    box-shadow: 0 4px 24px rgba(26,74,138,.25);
+  }
+  .report-header .badge {
+    display: inline-block;
+    background: rgba(255,255,255,.18);
+    border: 1px solid rgba(255,255,255,.35);
+    border-radius: 20px;
+    padding: 3px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+  }
+  .report-header h1 { font-size: 28px; font-weight: 700; line-height: 1.25; margin-bottom: 10px; }
+  .report-header .subtitle { font-size: 15px; opacity: .85; max-width: 680px; }
+  .report-header .meta {
+    margin-top: 22px;
+    display: flex; gap: 32px; flex-wrap: wrap;
+    font-size: 13px; opacity: .8;
+  }
+  .report-header .meta span strong { color: white; }
+  /* ── sections ── */
+  section { margin-bottom: 40px; }
+  .section-title {
+    display: flex; align-items: center; gap: 12px;
+    font-size: 19px; font-weight: 700; color: var(--blue);
+    border-bottom: 2px solid var(--border);
+    padding-bottom: 10px; margin-bottom: 22px;
+  }
+  .section-num {
+    display: flex; align-items: center; justify-content: center;
+    width: 32px; height: 32px; border-radius: 8px;
+    background: var(--blue); color: white;
+    font-size: 14px; font-weight: 700; flex-shrink: 0;
+  }
+  /* ── cards ── */
+  .card {
+    background: white;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 22px 26px;
+    margin-bottom: 16px;
+    box-shadow: 0 1px 6px rgba(0,0,0,.06);
+  }
+  .card h3 { font-size: 15px; font-weight: 700; margin-bottom: 10px; color: var(--blue); }
+  .card h4 { font-size: 14px; font-weight: 600; margin: 14px 0 6px; color: var(--teal); }
+  /* ── 2-col grid ── */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+  @media (max-width: 720px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+  /* ── scenario cards ── */
+  .scenario {
+    background: white; border-radius: 12px;
+    border-left: 5px solid var(--blue);
+    padding: 24px 28px; margin-bottom: 22px;
+    box-shadow: 0 2px 12px rgba(0,0,0,.07);
+  }
+  .scenario.sc1 { border-left-color: var(--teal); }
+  .scenario.sc2 { border-left-color: var(--purple); }
+  .scenario.sc3 { border-left-color: var(--amber); }
+  .scenario.sc4 { border-left-color: var(--red); }
+  .scenario-header { display: flex; align-items: flex-start; gap: 18px; margin-bottom: 18px; }
+  .sc-badge {
+    padding: 5px 14px; border-radius: 20px; font-size: 12px;
+    font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+    white-space: nowrap; flex-shrink: 0; margin-top: 3px;
+  }
+  .sc1 .sc-badge { background: #e0f4f4; color: var(--teal); }
+  .sc2 .sc-badge { background: #ede7f6; color: var(--purple); }
+  .sc3 .sc-badge { background: #fff3e0; color: var(--amber); }
+  .sc4 .sc-badge { background: #fdeaea; color: var(--red); }
+  .sc-title { font-size: 17px; font-weight: 700; }
+  .sc-subtitle { font-size: 13px; color: var(--muted); margin-top: 3px; }
+  .params-table { width: 100%; border-collapse: collapse; font-size: 13.5px; margin: 14px 0; }
+  .params-table th {
+    background: var(--light); text-align: left;
+    padding: 7px 12px; font-weight: 600;
+    border: 1px solid var(--border); color: var(--muted);
+  }
+  .params-table td { padding: 7px 12px; border: 1px solid var(--border); }
+  .params-table tr:nth-child(even) td { background: #fafbfd; }
+  /* ── math block ── */
+  .math-block {
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--teal);
+    border-radius: 6px;
+    padding: 14px 18px;
+    font-family: "Courier New", monospace;
+    font-size: 13.5px;
+    line-height: 1.9;
+    overflow-x: auto;
+    margin: 12px 0;
+  }
+  .math-block .comment { color: var(--muted); font-style: italic; }
+  /* ── inline code ── */
+  code {
+    background: #eef1f7; border-radius: 4px;
+    padding: 1px 6px; font-size: 13px;
+    font-family: "Courier New", monospace;
+    color: var(--teal);
+  }
+  /* ── callout boxes ── */
+  .callout {
+    border-radius: 8px; padding: 14px 18px; margin: 14px 0;
+    font-size: 14px; display: flex; gap: 12px; align-items: flex-start;
+  }
+  .callout.info  { background: #e8f4fd; border: 1px solid #9ecbee; }
+  .callout.warn  { background: #fff8e6; border: 1px solid #f0c040; }
+  .callout.key   { background: #e8f6f0; border: 1px solid #74c9a8; }
+  .callout.claim { background: #f0ebff; border: 1px solid #b39ddb; }
+  .callout-icon  { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
+  /* ── metrics table ── */
+  .metrics-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .metrics-table th {
+    background: var(--blue); color: white;
+    padding: 10px 14px; text-align: left;
+    border: 1px solid #1a4a8a;
+  }
+  .metrics-table td { padding: 9px 14px; border: 1px solid var(--border); vertical-align: top; }
+  .metrics-table tr:nth-child(even) td { background: var(--light); }
+  .metrics-table .primary { font-weight: 700; color: var(--blue); }
+  /* ── winner badges ── */
+  .winner {
+    display: inline-block; border-radius: 4px;
+    padding: 2px 9px; font-size: 12px; font-weight: 700;
+  }
+  .w-sg   { background: #e0f4f4; color: var(--teal); }
+  .w-mrce { background: #ede7f6; color: var(--purple); }
+  .w-msus { background: #fff3e0; color: var(--amber); }
+  .w-all  { background: #e8f6f0; color: var(--green); }
+  /* ── flow diagram ── */
+  .flow {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 0;
+    margin: 16px 0; font-size: 13.5px;
+  }
+  .flow-box {
+    background: white; border: 1.5px solid var(--border);
+    border-radius: 8px; padding: 10px 16px; text-align: center;
+    min-width: 130px;
+  }
+  .flow-box .label { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+  .flow-box .value { font-weight: 700; color: var(--blue); font-size: 14px; margin-top: 2px; }
+  .flow-arrow { padding: 0 10px; color: var(--muted); font-size: 20px; }
+  /* ── reconcile table ── */
+  .reconcile { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  .reconcile th {
+    background: #eef1f7; padding: 8px 14px; border: 1px solid var(--border);
+    font-weight: 600; color: var(--muted); text-align: left;
+  }
+  .reconcile td { padding: 9px 14px; border: 1px solid var(--border); vertical-align: top; }
+  .reconcile tr:nth-child(even) td { background: #fafbfd; }
+  .match   { color: var(--green); font-weight: 700; }
+  .diff    { color: var(--amber); font-weight: 700; }
+  /* ── footer ── */
+  footer {
+    text-align: center; font-size: 13px; color: var(--muted);
+    border-top: 1px solid var(--border); padding-top: 20px; margin-top: 40px;
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+<!-- ════════════════════════════════════════════════════════════════ -->
+<!--  HEADER                                                          -->
+<!-- ════════════════════════════════════════════════════════════════ -->
+<div class="report-header">
+  <div class="badge">Simulation Strategy &amp; Design Report</div>
+  <h1>SMIP vs. isoTWAS: Summary-Level Equivalence<br>Benchmark Framework</h1>
+  <p class="subtitle">
+    A rigorous isoTWAS-matched simulation design to prove that SMIP operating
+    on sufficient statistics (R, C, S) recovers the same biological truth as
+    isoTWAS operating on individual-level data (X, Y).
+  </p>
+  <div class="meta">
+    <span><strong>Agents</strong> Agent 1 (Theorist) · Agent 3 (Pipeline Engineer)</span>
+    <span><strong>Reference</strong> isoTWAS manuscript simulation scripts (4 files read)</span>
+    <span><strong>Date</strong> 2026-05-07</span>
+    <span><strong>Status</strong> Design complete — code not yet written</span>
+  </div>
+</div>
+
+
+<!-- ════════════════════════════════════════════════════════════════ -->
+<!--  SECTION 1 — isoTWAS BASELINE MECHANICS                         -->
+<!-- ════════════════════════════════════════════════════════════════ -->
+<section>
+  <div class="section-title">
+    <div class="section-num">1</div>
+    isoTWAS Baseline Mechanics — Code Reading &amp; Reconciliation
+  </div>
+
+  <div class="callout info">
+    <div class="callout-icon">📂</div>
+    <div>Four R scripts were read in full: <code>SimulatePredictions_New.R</code>,
+    <code>GeneNotIso_Function.R</code>, <code>OnlyOne_Function.R</code>,
+    <code>TwoOffset_Function.R</code>. The data-generating mechanism is
+    <strong>identical</strong> across all four scripts — only the downstream
+    evaluation scenario (TWAS power test) differs.</div>
+  </div>
+
+  <!-- 1.1 Genotype generation -->
+  <div class="card">
+    <h3>1.1 Genotype Matrix X</h3>
+    <p>
+      Real genotypes are loaded from <strong>1000 Genomes European</strong>
+      PLINK <code>.bed</code> files (one file per chromosome, 22 chromosomes).
+      <code>bigsnpr::simGeno()</code> then sub-samples exactly <code>n.qtl</code>
+      individuals from the real haplotype panel, preserving the empirical LD
+      structure at each locus. Each SNP column is then <strong>standardised to
+      mean 0, SD 1</strong>.
+    </p>
+    <div class="math-block">
+      X ∈ ℝ^{n × p}    (n = n.qtl, p = number of SNPs in 1Mb window)
+      X[:,j] ← (X[:,j] − mean) / sd          <span class="comment"># per-SNP standardisation</span>
+    </div>
+    <div class="callout warn">
+      <div class="callout-icon">⚠️</div>
+      <div>
+        The paper states "SNPs within 1Mb of 22 genes", but the code shows the
+        full chromosome window is read and <code>simGeno</code> resamples from it.
+        The effective p per gene varies by locus density.
+        <strong>For SMIP: we will use AR(1) block LD with empirically-matched
+        ρ ≈ 0.6–0.8 within 5-SNP blocks</strong>, which approximates 1000G EUR LD
+        without requiring the raw genotype files.
+      </div>
+    </div>
+  </div>
+
+  <!-- 1.2 Effect matrix -->
+  <div class="card">
+    <h3>1.2 Genetic Effect Matrix B — the <code>simB</code> Function</h3>
+    <p>The same <code>simB</code> routine appears identically in all four scripts.
+    Reading it carefully reveals a specific construction:</p>
+    <div class="math-block">
+      n_qtls  = max(1, ⌊ p_c × p ⌋)                    <span class="comment"># absolute count of causal SNPs</span>
+      S_shared = sample(1:p, ⌊ p_s × n_qtls ⌋)          <span class="comment"># shared causal index set (fixed across all K)</span>
+
+      for k = 1, …, K:
+        S_k     = sample(complement(S_shared), n_qtls − |S_shared|)   <span class="comment"># isoform-specific</span>
+        b_{S_k ∪ S_shared, k} ~ Normal(0, h_g² / n_qtls)              <span class="comment"># effect SD, not variance!</span>
+        B[:, k] = b_k                                                  <span class="comment"># p-vector for isoform k</span>
+    </div>
+    <div class="callout key">
+      <div class="callout-icon">🔑</div>
+      <div>
+        <strong>Critical implementation detail:</strong> Effect sizes are drawn from
+        <code>Normal(0, sd = √(h²/n_qtls))</code>. By the law of large numbers
+        across <code>n_qtls</code> independent draws, the per-isoform genetic
+        variance converges to <code>n_qtls × h_g²/n_qtls = h_g²</code>.
+        This is <em>not</em> a post-hoc rescaling — heritability is baked into
+        the prior SD. Shared SNPs carry the <strong>same row index</strong> but
+        <strong>independently drawn effect magnitudes</strong> per isoform.
+      </div>
+    </div>
+    <div class="grid2" style="margin-top:14px">
+      <div>
+        <h4>When p_s = 0 (isoform-specific)</h4>
+        <p style="font-size:13.5px">S_shared = ∅. Each isoform draws its own
+        n_qtls causal SNPs independently. No row of B has more than one
+        non-zero entry (in expectation).</p>
+      </div>
+      <div>
+        <h4>When p_s = 1 (fully shared)</h4>
+        <p style="font-size:13.5px">|S_shared| = n_qtls. All columns of B are
+        non-zero at exactly the same rows — only effect magnitudes vary.
+        B has a group-sparse block structure by construction.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 1.3 Noise structure -->
+  <div class="card">
+    <h3>1.3 Noise Structure — Matrix Normal + Independent Gaussian</h3>
+    <p>This is the most important mechanistic difference from the current SMIP
+    simulation. The isoTWAS scripts use a <strong>two-component additive noise
+    model</strong>:</p>
+
+    <h4>Component U — Correlated Non-Genetic Confounders</h4>
+    <div class="math-block">
+      V ∈ ℝ^{K×K}   ← simulateCorr(K, low, high)     <span class="comment"># isoform correlation matrix</span>
+      W ∈ ℝ^{n×n}   ← simulateCorr(n, low, high)     <span class="comment"># sample correlation matrix</span>
+
+      U ~ MatrixNormal(0_{n×K}, σ_h · W, σ_h · V)    <span class="comment"># via MixMatrix::rmatrixnorm()</span>
+
+      <span class="comment"># Equivalent to:  vec(U) ~ N(0, σ_h² · V ⊗ W)</span>
+    </div>
+    <p style="font-size:13.5px; margin-top:8px">
+      The matrix normal simultaneously induces:
+      (1) <strong>cross-isoform correlation</strong> through V (isoform covariance),
+      (2) <strong>cross-sample correlation</strong> through W (latent batch effects /
+      population structure confounders). This models the non-cis-genetic biological
+      covariance that arises from shared regulatory programs.
+    </p>
+
+    <h4>Component E — Independent Noise</h4>
+    <div class="math-block">
+      σ_e² = 1 − h_g² − σ_h                          <span class="comment"># residual after genetic + correlated</span>
+      E[i, :] ~ MVN(0, σ_e² · I_K)    for i = 1,…,n  <span class="comment"># independent across samples AND isoforms</span>
+    </div>
+
+    <h4>Final Expression Matrix</h4>
+    <div class="math-block">
+      Y = X · B + U + E                               <span class="comment"># n × K isoform expression</span>
+
+      Cov(Y[i,:]) ≈ B^T R B + σ_h V + σ_e² I_K       <span class="comment"># total isoform covariance structure</span>
+    </div>
+
+    <div class="callout warn">
+      <div class="callout-icon">⚠️</div>
+      <div>
+        <strong>Correlation range differs between scripts:</strong><br>
+        <code>SimulatePredictions_New.R</code>: V from Uniform(−0.4, 0.4) —
+        allows negative cross-isoform correlations (splicing competition).<br>
+        <code>GeneNotIso/OnlyOne/TwoOffset</code>: V from Uniform(0.09, 0.49) —
+        positive-only correlations (co-expression). The sample matrix W is
+        also more tightly bounded (0 to 0.05 vs −0.02 to 0.02).
+      </div>
+    </div>
+  </div>
+
+  <!-- 1.4 Reconciliation table -->
+  <div class="card">
+    <h3>1.4 Paper vs. Code Reconciliation</h3>
+    <table class="reconcile">
+      <tr>
+        <th>Aspect</th><th>Paper Description</th><th>Actual Code</th><th>Status</th>
+      </tr>
+      <tr>
+        <td>Genotypes</td>
+        <td>SNPs within 1Mb of 22 genes, 1000G EUR LD</td>
+        <td><code>bigsnpr::simGeno()</code> from real .bed files</td>
+        <td><span class="match">✓ Matches</span></td>
+      </tr>
+      <tr>
+        <td>Sample size n</td>
+        <td>n ∈ {200, 500}</td>
+        <td>n.qtl ∈ {200, 500, 1000} — paper understates range</td>
+        <td><span class="diff">△ Expanded</span></td>
+      </tr>
+      <tr>
+        <td>Causal proportion p_c</td>
+        <td>{0.001, 0.01, 0.05}</td>
+        <td>{0.001, 0.01, 0.05, 0.1} — 0.1 added in prediction script</td>
+        <td><span class="diff">△ Expanded</span></td>
+      </tr>
+      <tr>
+        <td>Sharing p_s</td>
+        <td>{0, 0.5, 1}</td>
+        <td>Exact match</td>
+        <td><span class="match">✓ Matches</span></td>
+      </tr>
+      <tr>
+        <td>Effect prior</td>
+        <td>Not explicitly stated</td>
+        <td>Normal(0, √(h²/n_qtls)) — variance = h²/n_qtls per causal SNP</td>
+        <td><span class="diff">△ Clarified by code</span></td>
+      </tr>
+      <tr>
+        <td>Noise U</td>
+        <td>"Non-cis-genetic correlated noise with variance σ_h"</td>
+        <td>Matrix Normal with V (isoform corr) ⊗ W (sample corr), scaled by σ_h</td>
+        <td><span class="diff">△ Code is more specific</span></td>
+      </tr>
+      <tr>
+        <td>Noise E</td>
+        <td>N(0, σ_e² I)</td>
+        <td>MVN per-sample with σ_e² = 1 − h² − σ_h diagonal</td>
+        <td><span class="match">✓ Matches</span></td>
+      </tr>
+      <tr>
+        <td>Number of isoforms K</td>
+        <td>Not in paper section quoted</td>
+        <td>n.tx ∈ {2, 5, 10}</td>
+        <td><span class="diff">△ In code only</span></td>
+      </tr>
+      <tr>
+        <td>Replicates</td>
+        <td>Not stated</td>
+        <td>10 replicates (prediction); 20 replicates (power)</td>
+        <td><span class="diff">△ In code only</span></td>
+      </tr>
+    </table>
+  </div>
+</section>
+
+
+<!-- ════════════════════════════════════════════════════════════════ -->
+<!--  SECTION 2 — MATHEMATICAL DATA FLOW                             -->
+<!-- ════════════════════════════════════════════════════════════════ -->
+<section>
+  <div class="section-title">
+    <div class="section-num">2</div>
+    Mathematical Data Flow: Individual-Level → Summary Statistics
+  </div>
+
+  <div class="callout claim">
+    <div class="callout-icon">🎯</div>
+    <div><strong>The central claim to prove:</strong> B̂_SMIP(R, C, S) ≈ B̂_isoTWAS(X, Y).
+    The sufficiency argument rests on the fact that (R, C, S) are exact sufficient
+    statistics for B under the Gaussian linear model Y = XB + ε.</div>
+  </div>
+
+  <!-- 2.1 generation -->
+  <div class="card">
+    <h3>2.1 Data Generation Pipeline (isoTWAS-Matched)</h3>
+
+    <div class="flow">
+      <div class="flow-box">
+        <div class="label">Step 1</div>
+        <div class="value">Simulate X</div>
+        AR(1) LD blocks
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-box">
+        <div class="label">Step 2</div>
+        <div class="value">Simulate B</div>
+        simB mechanics
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-box">
+        <div class="label">Step 3</div>
+        <div class="value">Simulate U, E</div>
+        MatNorm + iid
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-box">
+        <div class="label">Step 4</div>
+        <div class="value">Y = XB + U + E</div>
+        assemble
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-box">
+        <div class="label">Step 5</div>
+        <div class="value">Compress → R,C,S</div>
+        sufficient stats
+      </div>
+    </div>
+
+    <h4>Step 1 — Genotype Matrix X</h4>
+    <div class="math-block">
+      <span class="comment"># AR(1) block LD structure (5-SNP blocks, rho per-scenario)</span>
+      For block b, SNPs j=1,…,5:
+        X[:, j] = ρ · X[:, j−1] + √(1−ρ²) · ε_j,    ε_j ~ N(0, I_n)
+      X ← standardise(X)                               <span class="comment"># zero mean, unit SD per column</span>
+    </div>
+
+    <h4>Step 2 — Effect Matrix B (exact isoTWAS simB)</h4>
+    <div class="math-block">
+      n_qtls  = max(1, ⌊ p_c · p ⌋)
+      S_share = sample(p, ⌊ p_s · n_qtls ⌋)            <span class="comment"># shared causal rows</span>
+      For k = 1, …, K:
+        S_k   = sample(complement(S_share), n_qtls − |S_share|)
+        B[S_k ∪ S_share, k] ~ Normal(0, √(h_g²/n_qtls))
+    </div>
+
+    <h4>Step 3 — Correlated Noise U</h4>
+    <div class="math-block">
+      V ← RandomCorr(K)                                 <span class="comment"># K×K isoform correlation; entries ~ U(-0.4, 0.4)</span>
+      W ← RandomCorr(n) ≈ I_n  (entries ~ U(-0.02, 0.02)) <span class="comment"># near-identity sample correlation</span>
+
+      U ~ MatrixNormal(0, σ_h·W, σ_h·V)
+        i.e. vec(U) ~ N(0, σ_h² · V ⊗ W)
+    </div>
+
+    <h4>Step 4 — Independent Noise E and Assembly</h4>
+    <div class="math-block">
+      σ_e² = 1 − h_g² − σ_h
+      E[i, :] ~ MVN(0, σ_e² · I_K)   independently for each i
+      Y = X · B + U + E               <span class="comment"># n × K raw expression</span>
+    </div>
+  </div>
+
+  <!-- 2.2 sufficient stats -->
+  <div class="card">
+    <h3>2.2 Compression to Sufficient Statistics</h3>
+    <p>The <strong>exact</strong> sufficient statistics for B under the
+    multivariate Gaussian linear model are:</p>
+    <div class="math-block">
+      R = (1/n) X^T X      ∈ ℝ^{p × p}    <span class="comment"># sample LD / genotype covariance</span>
+      C = (1/n) X^T Y      ∈ ℝ^{p × K}    <span class="comment"># SNP–isoform cross-covariance (summary stat)</span>
+      S = (1/n) Y^T Y      ∈ ℝ^{K × K}    <span class="comment"># isoform expression covariance</span>
+    </div>
+    <p style="margin-top:10px">
+      Because U and E are independent of X (non-genetic), their
+      contribution to C vanishes in expectation:
+    </p>
+    <div class="math-block">
+      E[C] = E[(1/n) X^T (XB + U + E)]
+           = R · B + (1/n) E[X^T U] + (1/n) E[X^T E]
+           = R · B                                      <span class="comment"># unbiased for R·B</span>
+
+      E[S] = B^T R B + σ_h · V + σ_e² · I_K           <span class="comment"># isoform covariance captures U structure</span>
+    </div>
+    <div class="callout key">
+      <div class="callout-icon">🔑</div>
+      <div>
+        <strong>Why S encodes the noise structure:</strong> The off-diagonal of
+        S estimates σ_h·V, the isoform correlation induced by U. MRCE directly
+        inverts S to estimate Ω = S⁻¹, exploiting this structure. MSuSiE uses it
+        to set the residual variance prior. Univariate ignores it completely.
+        This is why correlated noise (σ_h &gt; 0) is the key discriminator
+        between models.
+      </div>
+    </div>
+  </div>
+
+  <!-- 2.3 equivalence criterion -->
+  <div class="card">
+    <h3>2.3 Summary-Individual Equivalence Criterion</h3>
+    <p>For each (seed, scenario) pair, we will compute:</p>
+    <div class="math-block">
+      <span class="comment"># Individual-level oracle (isoTWAS reference)</span>
+      B̂_oracle = argmin_B ‖Y − XB‖² + λ·Pen(B)       <span class="comment"># fit on X,Y directly</span>
+
+      <span class="comment"># Summary-level (SMIP)</span>
+      B̂_SMIP   = argmin_B ½tr(B^T R B) − tr(B^T C) + λ·Pen(B)
+
+      <span class="comment"># Equivalence metrics (on held-out GWAS cohort X_test)</span>
+      Δ_frob  = ‖B̂_SMIP − B̂_oracle‖_F
+      Δ_pred  = |R²(X_test B̂_SMIP) − R²(X_test B̂_oracle)|
+      ρ_align = corr(vec(B̂_SMIP), vec(B̂_oracle))     <span class="comment"># column-wise alignment</span>
+    </div>
+    <p style="margin-top:10px">
+      The claim is proven when Δ_frob → 0 and Δ_pred &lt; 0.01 as n → ∞,
+      and empirically when both remain small at n ∈ {200, 500}.
+    </p>
+  </div>
+</section>
+
+
+<!-- ════════════════════════════════════════════════════════════════ -->
+<!--  SECTION 3 — SCENARIO DESIGNS                                   -->
+<!-- ════════════════════════════════════════════════════════════════ -->
+<section>
+  <div class="section-title">
+    <div class="section-num">3</div>
+    Proposed Simulation Scenarios
+  </div>
+
+  <div class="callout info" style="margin-bottom:20px">
+    <div class="callout-icon">📐</div>
+    <div>Four scenarios are designed. Each targets a distinct theoretical strength
+    of one SMIP model. Each scenario tests whether the summary-level version of that
+    model matches (or exceeds) its isoTWAS individual-level counterpart.
+    All scenarios use the exact isoTWAS <code>simB</code> mechanics and noise model.</div>
+  </div>
+
+  <!-- SCENARIO 1 -->
+  <div class="scenario sc1">
+    <div class="scenario-header">
+      <div class="sc-badge">Scenario A</div>
+      <div>
+        <div class="sc-title">High-LD Block Structure × Fully Shared Effects</div>
+        <div class="sc-subtitle">Designed to reveal SparseGroup Lasso's structural advantage over univariate</div>
+      </div>
+    </div>
+
+    <p style="font-size:14px; margin-bottom:14px">
+      In high-LD regions, causal SNPs are surrounded by correlated "shadow" SNPs.
+      Univariate elastic net distributes signal across all correlated SNPs, inflating
+      false positives. SparseGroup's group penalty selects the entire LD block jointly,
+      then uses the sparse penalty to localise within the block.
+      When all K isoforms share the same causal rows (p_s = 1), the group-lasso
+      penalty directly matches the B structure — B has exactly group-sparse rows.
+    </p>
+
+    <table class="params-table">
+      <tr><th>Parameter</th><th>Value</th><th>Rationale</th></tr>
+      <tr><td>LD structure</td><td>AR(1) block, ρ = 0.8, block size = 10</td><td>Strong LD — SparseGroup's native setting</td></tr>
+      <tr><td>p_s (sharing)</td><td>1.0 (fully shared)</td><td>B is perfectly group-sparse by construction</td></tr>
+      <tr><td>p_c (causal)</td><td>0.01</td><td>1–2 causal SNPs — sparse regime</td></tr>
+      <tr><td>h² (heritability)</td><td>0.10</td><td>Moderate signal</td></tr>
+      <tr><td>σ_h (correlated noise)</td><td>0.0</td><td>Isolate LD effect — no confounding by noise structure</td></tr>
+      <tr><td>K (isoforms)</td><td>5</td><td>Sufficient to test group structure</td></tr>
+      <tr><td>n</td><td>200, 500</td><td>Both isoTWAS-standard sample sizes</td></tr>
+      <tr><td>Replicates</td><td>50</td><td>Stable mean ± SD</td></tr>
+    </table>
+
+    <div class="callout key" style="margin-top:14px">
+      <div class="callout-icon">🏆</div>
+      <div>
+        <span class="winner w-sg">SparseGroup EBIC</span> is predicted to win on
+        <strong>F1 support recovery</strong> and <strong>Frobenius error</strong>
+        against Univariate. The summary-level SparseGroup should match individual-level
+        multi_enet within Δ_pred &lt; 0.005.
+      </div>
+    </div>
+
+    <h4>Key comparison pairs</h4>
+    <div class="grid2">
+      <div style="font-size:13.5px">
+        <strong>SMIP SparseGroup</strong> (summary) vs <strong>isoTWAS multi_enet</strong> (individual)<br>
+        → Proves: summary multivariate lasso ≈ individual multivariate lasso
+      </div>
+      <div style="font-size:13.5px">
+        <strong>SMIP SparseGroup</strong> vs <strong>SMIP Univariate</strong><br>
+        → Proves: group structure matters when LD is present (answers the prior benchmark flaw)
+      </div>
+    </div>
+  </div>
+
+  <!-- SCENARIO 2 -->
+  <div class="scenario sc2">
+    <div class="scenario-header">
+      <div class="sc-badge">Scenario B</div>
+      <div>
+        <div class="sc-title">Strong Isoform Expression Correlation × Partial Sharing</div>
+        <div class="sc-subtitle">Designed to reveal MRCE's residual precision modelling advantage</div>
+      </div>
+    </div>
+
+    <p style="font-size:14px; margin-bottom:14px">
+      When σ_h is large, the S matrix carries strong off-diagonal signal (from V).
+      MRCE explicitly estimates the inverse expression covariance Ω = Σ_e⁻¹ and
+      incorporates it into the loss, borrowing strength across correlated isoforms.
+      Univariate ignores these off-diagonals; SparseGroup uses a fixed Ω = I by default.
+      Partial sharing (p_s = 0.5) means the genetic component alone cannot explain
+      the isoform correlation — the model must exploit the residual structure.
+    </p>
+
+    <table class="params-table">
+      <tr><th>Parameter</th><th>Value</th><th>Rationale</th></tr>
+      <tr><td>LD structure</td><td>AR(1) block, ρ = 0.5, block size = 5</td><td>Moderate LD — not a confound for MRCE</td></tr>
+      <tr><td>p_s (sharing)</td><td>0.5 (partial)</td><td>Realistic mixed architecture</td></tr>
+      <tr><td>p_c (causal)</td><td>0.05</td><td>Moderate sparsity</td></tr>
+      <tr><td>h² (heritability)</td><td>0.10</td><td>Moderate signal</td></tr>
+      <tr><td>σ_h (correlated noise)</td><td>0.10, 0.25</td><td>Two levels — test σ_h sensitivity</td></tr>
+      <tr><td>K (isoforms)</td><td>5</td><td>Enough isoforms for Ω estimation</td></tr>
+      <tr><td>n</td><td>500</td><td>MRCE Ω estimation needs sufficient n</td></tr>
+      <tr><td>Replicates</td><td>50</td><td></td></tr>
+    </table>
+
+    <div class="callout key" style="margin-top:14px">
+      <div class="callout-icon">🏆</div>
+      <div>
+        <span class="winner w-mrce">MRCE</span> is predicted to win on
+        <strong>mean R²</strong> and <strong>Frobenius error</strong> at σ_h = 0.25.
+        At σ_h = 0.10 MRCE and SparseGroup should be close.
+        Summary-level MRCE should match individual-level isoTWAS <code>mrce_lasso</code>
+        within Δ_pred &lt; 0.01.
+      </div>
+    </div>
+
+    <h4>Key comparison pairs</h4>
+    <div class="grid2">
+      <div style="font-size:13.5px">
+        <strong>SMIP MRCE</strong> (summary) vs <strong>isoTWAS mrce_lasso</strong> (individual)<br>
+        → Proves: summary-level Ω estimation ≈ individual-level MRCE
+      </div>
+      <div style="font-size:13.5px">
+        <strong>MRCE vs SparseGroup at σ_h = 0.25</strong><br>
+        → Proves: ignoring Ω is expensive when isoforms are correlated
+      </div>
+    </div>
+  </div>
+
+  <!-- SCENARIO 3 -->
+  <div class="scenario sc3">
+    <div class="scenario-header">
+      <div class="sc-badge">Scenario C</div>
+      <div>
+        <div class="sc-title">Low Heritability × High LD × Polygenic Background</div>
+        <div class="sc-subtitle">Designed to reveal MSuSiE-Inf's Bayesian fine-mapping advantage</div>
+      </div>
+    </div>
+
+    <p style="font-size:14px; margin-bottom:14px">
+      This is the hardest biological scenario: weak genetic signal (h² = 0.05) buried
+      in strong LD (many correlated SNPs) with a dense polygenic background (σ_h = 0.10).
+      Frequentist methods (SparseGroup, Univariate) face a
+      <em>model-selection instability</em> — EBIC cannot distinguish the causal SNP
+      from its LD proxies. MSuSiE-Inf's spike-and-slab prior + infinitesimal
+      background component is theoretically designed for exactly this scenario:
+      the infinitesimal term absorbs the polygenic background while the sparse
+      component localises the 1–2 true causal SNPs.
+      Isoform-specific effects (p_s = 0) further stress-test the Bayesian
+      posterior's per-isoform credible sets.
+    </p>
+
+    <table class="params-table">
+      <tr><th>Parameter</th><th>Value</th><th>Rationale</th></tr>
+      <tr><td>LD structure</td><td>AR(1) block, ρ = 0.85, block size = 15</td><td>Very high LD — hardest fine-mapping setting</td></tr>
+      <tr><td>p_s (sharing)</td><td>0.0 (isoform-specific)</td><td>Tests per-isoform credible set precision</td></tr>
+      <tr><td>p_c (causal)</td><td>0.01</td><td>Very sparse — 1–2 causal SNPs</td></tr>
+      <tr><td>h² (heritability)</td><td>0.05</td><td>Low — weak signal, hardest case</td></tr>
+      <tr><td>σ_h (correlated noise)</td><td>0.10</td><td>Moderate polygenic background</td></tr>
+      <tr><td>K (isoforms)</td><td>5</td><td></td></tr>
+      <tr><td>n</td><td>200, 500</td><td>Low n especially stresses Bayesian methods</td></tr>
+      <tr><td>Replicates</td><td>100</td><td>More reps needed for low-power setting</td></tr>
+    </table>
+
+    <div class="callout key" style="margin-top:14px">
+      <div class="callout-icon">🏆</div>
+      <div>
+        <span class="winner w-msus">MSuSiE-Inf</span> is predicted to win on
+        <strong>precision of support recovery</strong> (fewest false positives within LD block)
+        and <strong>credible set coverage</strong>. At n=200 all frequentist methods
+        should degrade sharply while Bayesian calibration remains stable.
+        The key gap: Univariate and SparseGroup will scatter non-zero weights across the
+        entire LD block; MSuSiE-Inf will concentrate posterior mass on 1–2 SNPs.
+      </div>
+    </div>
+
+    <h4>Additional MSuSiE-Inf–specific metrics</h4>
+    <div class="grid2">
+      <div style="font-size:13.5px">
+        <strong>Credible set size</strong>: mean |CS| — smaller is better fine-mapping<br>
+        <strong>CS coverage</strong>: fraction of seeds where CS contains the true causal SNP
+      </div>
+      <div style="font-size:13.5px">
+        <strong>PIP calibration</strong>: Pearson r(PIP, I[causal]) — Bayesian uncertainty quality<br>
+        <strong>vs isoTWAS mvsusie</strong> (individual): Δ_pred is the equivalence test
+      </div>
+    </div>
+  </div>
+
+  <!-- SCENARIO 4 -->
+  <div class="scenario sc4">
+    <div class="scenario-header">
+      <div class="sc-badge">Scenario D</div>
+      <div>
+        <div class="sc-title">Summary-Level Sufficiency Stress Test — All Models × n Sweep</div>
+        <div class="sc-subtitle">Designed to prove the core claim: summary statistics are sufficient at realistic n</div>
+      </div>
+    </div>
+
+    <p style="font-size:14px; margin-bottom:14px">
+      This scenario is the direct proof of the paper's central thesis. It uses the
+      most realistic parameter combination from the isoTWAS prediction benchmark
+      (moderate LD, mixed sharing, structured noise) and sweeps n ∈ {200, 500}.
+      For each (model, n) cell, we compute the <em>summary-individual delta</em>
+      Δ_pred = |R²_SMIP − R²_isoTWAS|. If the sufficient statistics argument holds,
+      Δ_pred should be small (&lt;0.01) at n=500 and decrease monotonically with n.
+      This directly mirrors the SimulatePredictions_New.R benchmark design.
+    </p>
+
+    <table class="params-table">
+      <tr><th>Parameter</th><th>Value</th><th>Rationale</th></tr>
+      <tr><td>LD structure</td><td>AR(1) block, ρ = 0.6, block size = 5</td><td>Matches typical 1000G EUR block LD in 1Mb windows</td></tr>
+      <tr><td>p_s (sharing)</td><td>0.0, 0.5, 1.0</td><td>Full sweep — matches isoTWAS benchmark</td></tr>
+      <tr><td>p_c (causal)</td><td>0.01, 0.05</td><td>Two sparsity levels</td></tr>
+      <tr><td>h² (heritability)</td><td>0.05, 0.10, 0.25</td><td>Full sweep</td></tr>
+      <tr><td>σ_h (correlated noise)</td><td>0.10, 0.25</td><td>Full sweep</td></tr>
+      <tr><td>K (isoforms)</td><td>5</td><td>Middle value from isoTWAS {2, 5, 10}</td></tr>
+      <tr><td>n</td><td>200, 500</td><td><strong>Primary variable — sufficiency test</strong></td></tr>
+      <tr><td>Models compared</td><td>SparseGroup, MRCE, MSuSiE-Inf, Univariate</td><td>All vs. isoTWAS equivalents</td></tr>
+      <tr><td>Replicates</td><td>50 per cell</td><td></td></tr>
+    </table>
+
+    <div class="callout key" style="margin-top:14px">
+      <div class="callout-icon">🏆</div>
+      <div>
+        <span class="winner w-all">All SMIP models</span> are expected to match their isoTWAS
+        equivalents at n=500. The <strong>expected result</strong> is a forest plot or
+        paired scatter showing Δ_pred &lt; 0.01 for all (model, n=500) cells, with
+        Δ_pred shrinking from n=200 → 500, confirming asymptotic sufficiency.
+      </div>
+    </div>
+
+    <h4>isoTWAS equivalence map</h4>
+    <table class="params-table" style="margin-top:10px">
+      <tr>
+        <th>SMIP Model (summary-level)</th>
+        <th>isoTWAS Equivalent (individual-level)</th>
+        <th>Shared mechanism</th>
+      </tr>
+      <tr>
+        <td>SparseGroup EBIC</td>
+        <td><code>multi_enet</code> (multivariate elastic net)</td>
+        <td>Multivariate sparse regression, group structure</td>
+      </tr>
+      <tr>
+        <td>MRCE</td>
+        <td><code>mrce_lasso</code></td>
+        <td>Explicit Ω estimation, joint B + Ω optimisation</td>
+      </tr>
+      <tr>
+        <td>MSuSiE-Inf (infinitesimal=True)</td>
+        <td><code>mvsusie</code></td>
+        <td>Multivariate Bayesian fine-mapping, spike-and-slab prior</td>
+      </tr>
+      <tr>
+        <td>Univariate EBIC</td>
+        <td><code>univariate</code></td>
+        <td>Per-isoform elastic net baseline</td>
+      </tr>
+    </table>
+  </div>
+</section>
+
+
+<!-- ════════════════════════════════════════════════════════════════ -->
+<!--  SECTION 4 — EVALUATION METRICS                                 -->
+<!-- ════════════════════════════════════════════════════════════════ -->
+<section>
+  <div class="section-title">
+    <div class="section-num">4</div>
+    Evaluation Metrics
+  </div>
+
+  <div class="callout info" style="margin-bottom:16px">
+    <div class="callout-icon">📊</div>
+    <div>Metrics are grouped into three tiers: <strong>Primary</strong> (the core
+    claim), <strong>Secondary</strong> (model-specific strengths), and
+    <strong>Calibration</strong> (Bayesian quality of MSuSiE-Inf only).</div>
+  </div>
+
+  <table class="metrics-table">
+    <tr>
+      <th>Tier</th>
+      <th>Metric</th>
+      <th>Formula</th>
+      <th>Interpretation</th>
+      <th>Used in Scenarios</th>
+    </tr>
+    <!-- Primary -->
+    <tr>
+      <td rowspan="3" class="primary">Primary</td>
+      <td>Summary–Individual Δ R²</td>
+      <td><code>|R²_SMIP − R²_isoTWAS|</code></td>
+      <td>&lt;0.01 proves sufficiency claim</td>
+      <td>A, B, C, D</td>
+    </tr>
+    <tr>
+      <td>Prediction R² (held-out)</td>
+      <td><code>corr(X_test B̂, X_test B_true)²</code></td>
+      <td>Main accuracy metric; mirrors isoTWAS R2 column</td>
+      <td>A, B, C, D</td>
+    </tr>
+    <tr>
+      <td>Frobenius Error</td>
+      <td><code>‖B̂ − B_true‖_F</code></td>
+      <td>Direct weight recovery; lower is better</td>
+      <td>A, B, C, D</td>
+    </tr>
+    <!-- Secondary -->
+    <tr>
+      <td rowspan="4" style="color:var(--purple); font-weight:700">Secondary</td>
+      <td>SNP-level F1</td>
+      <td><code>2·Prec·Rec / (Prec+Rec)</code> at row-level</td>
+      <td>Support recovery quality</td>
+      <td>A, C</td>
+    </tr>
+    <tr>
+      <td>Precision</td>
+      <td><code>TP / (TP+FP)</code></td>
+      <td>False positive rate — critical for fine-mapping</td>
+      <td>A, C</td>
+    </tr>
+    <tr>
+      <td>Recall</td>
+      <td><code>TP / (TP+FN)</code></td>
+      <td>Power to detect true causal SNPs</td>
+      <td>A, B, C</td>
+    </tr>
+    <tr>
+      <td>Mean Adjusted R²</td>
+      <td><code>1 − (1−R²)(n−1)/(n−df−1)</code></td>
+      <td>Penalises over-fitted models (MRCE check)</td>
+      <td>B, D</td>
+    </tr>
+    <!-- Calibration -->
+    <tr>
+      <td rowspan="3" style="color:var(--amber); font-weight:700">Calibration (MSuSiE only)</td>
+      <td>Credible Set Size</td>
+      <td><code>mean |CS|</code></td>
+      <td>Fine-mapping resolution; smaller = sharper</td>
+      <td>C</td>
+    </tr>
+    <tr>
+      <td>CS Coverage</td>
+      <td><code>P(true causal ∈ CS)</code></td>
+      <td>Should equal nominal coverage (0.9)</td>
+      <td>C</td>
+    </tr>
+    <tr>
+      <td>PIP Calibration</td>
+      <td><code>corr(PIP_{ij}, I[causal]_{ij})</code></td>
+      <td>Posterior probability = empirical frequency</td>
+      <td>C</td>
+    </tr>
+    <!-- Convergence -->
+    <tr>
+      <td style="color:var(--muted); font-weight:700">Diagnostic</td>
+      <td>Fit Time (seconds)</td>
+      <td>wall-clock per (seed, model)</td>
+      <td>Computational feasibility at scale</td>
+      <td>D</td>
+    </tr>
+  </table>
+
+  <div class="card" style="margin-top:20px">
+    <h3>4.1 Summary–Individual Equivalence Test (Primary Claim)</h3>
+    <p style="font-size:14px">
+      For Scenario D, the primary output will be a <strong>2×4 table</strong>
+      (n × model) of Δ_pred = |R²_SMIP − R²_isoTWAS|, averaged over all
+      (p_c, p_s, h², σ_h) cells, with 95% bootstrap confidence intervals.
+      The claim is proven if:
+    </p>
+    <div class="math-block">
+      max_{model} Δ_pred(n=500)  &lt; 0.010    <span class="comment"># &lt;1 R² point gap at n=500</span>
+      Δ_pred(n=200) &gt; Δ_pred(n=500)          <span class="comment"># monotone decrease confirming asymptotics</span>
+    </div>
+    <p style="font-size:14px; margin-top:10px">
+      A secondary test is the <strong>Pearson correlation between B̂_SMIP and B̂_isoTWAS</strong>
+      column-by-column. If sufficient statistics are truly sufficient, this correlation
+      should approach 1.0 at n=500 regardless of (p_s, σ_h) setting.
+    </p>
+  </div>
+
+  <div class="card">
+    <h3>4.2 Scenario-Specific Expected Winner Summary</h3>
+    <table class="params-table">
+      <tr>
+        <th>Scenario</th><th>Primary Differentiating Condition</th>
+        <th>Expected Winner</th><th>Expected Loser</th><th>Margin</th>
+      </tr>
+      <tr>
+        <td><strong>A</strong> — High-LD, shared</td>
+        <td>ρ=0.8 LD blocks, p_s=1.0</td>
+        <td><span class="winner w-sg">SparseGroup</span></td>
+        <td>Univariate</td>
+        <td>ΔF1 ≈ 0.15–0.25</td>
+      </tr>
+      <tr>
+        <td><strong>B</strong> — High σ_h, partial sharing</td>
+        <td>σ_h=0.25, p_s=0.5</td>
+        <td><span class="winner w-mrce">MRCE</span></td>
+        <td>Univariate, SparseGroup</td>
+        <td>ΔR² ≈ 0.05–0.12</td>
+      </tr>
+      <tr>
+        <td><strong>C</strong> — Low h², high LD, isoform-specific</td>
+        <td>h²=0.05, ρ=0.85, p_s=0</td>
+        <td><span class="winner w-msus">MSuSiE-Inf</span></td>
+        <td>SparseGroup, Univariate</td>
+        <td>ΔPrecision ≈ 0.20–0.35</td>
+      </tr>
+      <tr>
+        <td><strong>D</strong> — All models × n sweep</td>
+        <td>n ∈ {200, 500}</td>
+        <td><span class="winner w-all">All SMIP ≈ isoTWAS</span></td>
+        <td>—</td>
+        <td>Δ_pred &lt; 0.01 at n=500</td>
+      </tr>
+    </table>
+  </div>
+</section>
+
+
+<!-- ════════════════════════════════════════════════════════════════ -->
+<!--  SECTION 5 — IMPLEMENTATION NOTES                               -->
+<!-- ════════════════════════════════════════════════════════════════ -->
+<section>
+  <div class="section-title">
+    <div class="section-num">5</div>
+    Implementation Notes for the Pipeline Engineer
+  </div>
+
+  <div class="grid2">
+    <div class="card">
+      <h3>5.1 Simulation Module Changes Required</h3>
+      <p style="font-size:13.5px">The current <code>smip/simulation.py</code>
+      must be extended with:</p>
+      <ul style="font-size:13.5px; padding-left:18px; margin-top:8px; line-height:2">
+        <li>AR(1) block LD genotype generation (replace <code>"identity"</code> default)</li>
+        <li>Exact <code>simB</code> port: <code>Normal(0, √(h²/n_qtls))</code> prior on effects</li>
+        <li>Matrix Normal U via <code>np.random.multivariate_normal</code> with <code>V ⊗ W</code></li>
+        <li>Continuous <code>p_shared</code> parameter wired through the benchmark loop</li>
+        <li><code>sigma_h</code> parameter replacing the current boolean <code>residual_corr</code></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>5.2 Benchmark Loop Changes Required</h3>
+      <p style="font-size:13.5px">The <code>run_benchmark</code> function in
+      <code>smip/reporting.py</code> must be extended with:</p>
+      <ul style="font-size:13.5px; padding-left:18px; margin-top:8px; line-height:2">
+        <li>Third model: <code>SMIPMSuSiE</code> fitted and EBIC-evaluated per seed</li>
+        <li>Fourth model: <code>SMIPMRCE</code> in the comparison loop</li>
+        <li><code>isoTWAS_oracle_R2</code> column computed from individual-level fit</li>
+        <li><code>delta_pred</code> column = |SMIP R² − oracle R²|</li>
+        <li>New aggregate metrics: CS size, CS coverage (from MSuSiE diagnostics_)</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>5.3 Parameter Grid for Full Benchmark (Scenario D)</h3>
+    <div class="math-block">
+      n          ∈ {200, 500}
+      p_c        ∈ {0.01, 0.05}
+      p_s        ∈ {0.0, 0.5, 1.0}
+      h²         ∈ {0.05, 0.10, 0.25}
+      σ_h        ∈ {0.10, 0.25}
+      K          = 5
+      LD ρ       = 0.6  (block size = 5)
+      Replicates = 50
+
+      Total cells: 2 × 2 × 3 × 3 × 2 = 72 parameter combinations
+      Total runs:  72 × 50 × 4 models = 14,400 model fits
+      Est. time:   ~4 hours on 8 cores (SparseGroup + Univariate dominates)
+    </div>
+  </div>
+</section>
+
+
+<!-- footer -->
+<footer>
+  <p>SMIP Simulation Strategy Report · Generated 2026-05-07 ·
+  Based on reading of 4 isoTWAS simulation R scripts +
+  isoTWAS paper methodology section ·
+  No simulation code has been executed for this report.</p>
+</footer>
+
+</div><!-- .page -->
+</body>
+</html>
