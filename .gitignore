@@ -1,0 +1,38 @@
+# ----------------------------------------------------------------------
+# smipR (R implementation) — code-only branch
+# Only source code is tracked. Figures, results, docs, data are ignored.
+# ----------------------------------------------------------------------
+
+# Figures / images
+*.png
+*.pdf
+*.svg
+*.jpg
+*.jpeg
+
+# Experiment results / data
+*.csv
+*.tsv
+*.rds
+*.RDS
+*.h5
+*.hdf5
+*.feather
+*.parquet
+
+# Docs / reports
+*.md
+*.html
+
+# Logs / caches / OS
+*.log
+*.py[cod]
+__pycache__/
+*.so
+.DS_Store
+.Rhistory
+.RData
+.Ruserdata
+
+# Local agent config
+.claude/

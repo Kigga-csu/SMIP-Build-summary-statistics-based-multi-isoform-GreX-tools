@@ -1,0 +1,23 @@
+Package: smipR
+Title: Summary-level Multivariate Isoform Prediction (R Implementation)
+Version: 0.1.0
+Authors@R: person("SMIP Team", role = c("aut", "cre"),
+                   email = "smip@example.com")
+Description: Pure-R reimplementation of the SMIP fine-mapping framework.
+    Provides data simulation (isoTWAS canonical DGP), penalised multivariate
+    regression models (Univariate-EN, SparseGroup, MVEnet, MRCE), Bayesian
+    fine-mapping wrappers (SuSiE, MVSuSiE, SuSiE-Inf), EBIC-based
+    hyperparameter tuning, and a benchmark runner for systematic evaluation.
+License: MIT
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.0.0
+Imports:
+    Matrix,
+    glasso,
+    susieR
+Suggests:
+    mvsusieR,
+    mashr,
+    mr.ash.alpha,
+    RhpcBLASctl
