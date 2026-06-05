@@ -8,8 +8,12 @@
 #     --geno-path /path/to/07_final_snp_matrixeqtl_data.txt \
 #     --positions-path /path/to/11_snp_positions_final_data.txt \
 #     [--n-rep 5] [--cores 1] \
+#     [--n-tr 1500] [--n-te 1000] [--valid 0] \
 #     [--out-csv benchmark/criterion_calibration_v2.csv] \
 #     [--sim-source isotwas|ar]   # ar = fast smoke/test mode (no real genotypes)
+#   --valid N (default 0): held-out validation set size. N>0 → tunable
+#     frequentist models (SG_decoupled, UniEN) also emit a ".valid" row
+#     (best-by-valid-R² candidate, scored on test). N=0 → ebic only, no oracle.
 #
 # Output CSV schema (one row per config × rep × model × criterion):
 #   config, sim_rep, h2, p_causal, p_share, nongenetic_corr, n, p, K,
@@ -23,22 +27,25 @@
 #   ncorr ∈ {0.10, 0.25}              (eqtl_nongenetic_corr)
 #   = 4×4×3×3×2 = 288 configs.   (p fixed at 500.)
 #
-# Models tested (each tunable model: EBIC pick + ORACLE = ideal/best-by-test-r2):
-#   SG_decoupled × {ebic, oracle}  — ebic_grid_search_sg_decoupled()
-#   UniEN        × {ebic}          — ebic_grid_search_univariate()
-#   MVSuSiE      (fixed)           — fit_mvsusie()                     [needs mvsusieR]
-#   SuSiE        (fixed)           — fit_susie()                       [needs susieR]
+# Models tested (each tunable frequentist model: EBIC pick + VALID pick when
+# --valid N > 0):
+#   SG_decoupled × {ebic, valid}   — ebic_grid_search_sg_decoupled()
+#   UniEN        × {ebic, valid}   — ebic_grid_search_univariate()
+#   MVSuSiE      (no tuning)       — fit_mvsusie()                     [needs mvsusieR]
 #   IndivEN      (5cv, reference)  — fit_indiv_glmnet() 5-fold CV (λ=lambda.min,
 #                                    α per col by holdout R²)          [needs glmnet + X/Y]
-#   "oracle" = among the model's parameter grid, the B with the best TRUE
-#   out-of-sample R² on the held-out test set (model-capacity ceiling).
-#   Dep-gated models (MVSuSiE, SuSiE, IndivEN) are skipped
+#   "valid" = among the model's parameter grid, the B with the best out-of-sample
+#   R² on the held-out VALIDATION set, then scored on the separate test set — a
+#   SHIPPABLE selector (no test peeking). The valid row only appears when
+#   --valid N > 0; otherwise tunable models emit ebic only. (Replaces the old
+#   non-shippable "oracle" = best-by-test-r2 ceiling, now removed.)
+#   Dep-gated models (MVSuSiE, IndivEN) are skipped
 #   without error when their package/data is absent.
 #   (MRMASHR and MRCE dropped per user request — MRCE was prohibitively slow.)
 #   (MVEnet removed — worst performer; MVSuSiE_SR removed per user request;
-#    SG/SGdec PUMAS dropped in favour of the oracle ceiling.
+#    SG/SGdec PUMAS dropped; oracle replaced by valid-set tuning 2026-06-03.
 #    SG_explicit removed 2026-05-31 — weaker than SG_decoupled across the board;
-#    SuSiE_inf removed 2026-05-31 per user request.)
+#    SuSiE + SuSiE_inf removed — no longer compared per user request.)
 #
 # EBIC is always gamma=0.5; "pumas" = pseudo_r2_hybrid (fast closed-form PUMAS).
 # isoTWAS data: MOSTWAS::simGeno via simulate_isotwas_prediction_data().
@@ -102,26 +109,26 @@ GAMMA    <- 0.5    # EBIC γ — fixed at 0.5, not swept
 P        <- 500L   # # SNPs — fixed
 N_TR     <- as.integer(.get("--n-tr", "1500"))  # training samples per rep
 N_TE     <- as.integer(.get("--n-te", "1000"))  # test samples per rep
+# Validation samples per rep: 0 = off (tunable models use EBIC only). When > 0,
+# tunable frequentist models also emit a ".valid" row — best candidate by R² on
+# this held-out valid set, scored on test (a shippable replacement for oracle).
+N_VALID  <- as.integer(.get("--valid", "0"))
 
 LG_VALS  <- c(0.30, 0.15, 0.05, 0.01, 0.002)   # group-lasso λ grid
 LR_VALS  <- c(0.10, 0.01, 0.001)                # ridge λ grid
-LDC_VALS <- c(0.20, 0.10, 0.05, 0.01, 0.002)   # decoupled stage-1 λ grid
+LDC_VALS <- c(0.20, 0.10, 0.05, 0.01, 0.002, 0.001)   # decoupled stage-1 λ grid
+LDC_REFINE_VALS <- c(0.2, 0.1, 0.05, 0.01, 0.001)     # decoupled stage-2 (refine) λ grid
 
 PARTIAL_CSV <- sub("\\.csv$", "_partial.csv", OUT_CSV)
 
 HAS_MVSUSIE <- requireNamespace("mvsusieR", quietly=TRUE)
 HAS_GLMNET  <- requireNamespace("glmnet",   quietly=TRUE)
-HAS_SUSIER  <- requireNamespace("susieR",   quietly=TRUE)
-# SuSiE-inf needs reticulate + the Python 'susieinf' module importable.
-HAS_SUSIEINF <- requireNamespace("reticulate", quietly=TRUE) &&
-                isTRUE(tryCatch(reticulate::py_module_available("susieinf"),
-                                error = function(e) FALSE))
 
 cat(sprintf(
-  paste0("criterion_benchmark v2 | sim=%s | rep=%d | cores=%d\n",
-         "  deps: mvsusieR=%s glmnet=%s susieR=%s susieinf=%s\n"),
-  SIM_SOURCE, N_REP, N_CORES,
-  HAS_MVSUSIE, HAS_GLMNET, HAS_SUSIER, HAS_SUSIEINF))
+  paste0("criterion_benchmark v2 | sim=%s | rep=%d | cores=%d | valid=%d\n",
+         "  deps: mvsusieR=%s glmnet=%s\n"),
+  SIM_SOURCE, N_REP, N_CORES, N_VALID,
+  HAS_MVSUSIE, HAS_GLMNET))
 
 # ── 3. Full-factorial parameter configs ───────────────────────────────────────
 H2_S    <- c(0.05, 0.10, 0.25, 0.50)
@@ -164,11 +171,16 @@ L_simgeno <- if (SIM_SOURCE == "isotwas") {
 } else NULL
 
 # ── 5. Data generation ───────────────────────────────────────────────────────
+# Three-way split: train (N_TR) computes (R,C,S); valid (N_VALID) tunes the
+# frequentist candidate grids; test (N_TE) is the held-out reporting set. When
+# N_VALID == 0 the valid slot is NULL and total samples stay N_TR + N_TE.
+N_TOTAL <- N_TR + N_VALID + N_TE
+
 make_splits <- function(cfg_df, seed) {
   if (SIM_SOURCE == "isotwas") {
     sim <- simulate_isotwas_prediction_data(
       seed_snps            = seed_snps,
-      n_qtl                = N_TR + N_TE,
+      n_qtl                = N_TOTAL,
       p_causal             = cfg_df$p_c,
       prop_shared          = cfg_df$p_s,
       eqtl_h2              = cfg_df$h2,
@@ -176,22 +188,39 @@ make_splits <- function(cfg_df, seed) {
       n_tx                 = cfg_df$K,
       seed                 = seed,
       L_chol               = L_simgeno)
-    split_isotwas_sim_data(sim, n_train = N_TR, seed = seed + 1L)
+    # Shuffle once, carve train / valid / test from disjoint index blocks.
+    set.seed(seed + 1L)
+    idx <- sample.int(nrow(sim$X))
+    tr  <- idx[seq_len(N_TR)]
+    va  <- if (N_VALID > 0) idx[N_TR + seq_len(N_VALID)] else integer(0)
+    te  <- idx[(N_TR + N_VALID + 1L):N_TOTAL]
+    list(
+      train  = list(X = sim$X[tr, , drop=FALSE], Y = sim$Y[tr, , drop=FALSE]),
+      valid  = if (N_VALID > 0)
+                 list(X = sim$X[va, , drop=FALSE], Y = sim$Y[va, , drop=FALSE]) else NULL,
+      test   = list(X = sim$X[te, , drop=FALSE], Y = sim$Y[te, , drop=FALSE]),
+      B_true = sim$B_true
+    )
   } else {
     # AR smoke mode: pure base-R, no external packages (ncorr ignored here)
     Kc <- cfg_df$K
-    cfg_ar <- sim_config(K=Kc, p=P, n=N_TR+N_TE,
+    cfg_ar <- sim_config(K=Kc, p=P, n=N_TOTAL,
                          p_c=cfg_df$p_c, p_s=cfg_df$p_s, h2=cfg_df$h2,
                          sigma_h=0, rho=0.6, block_size=5L, seed=seed)
     set.seed(seed)
-    Xall  <- ar1_block_genotypes(N_TR+N_TE, P, 0.6, 5L)
+    Xall  <- ar1_block_genotypes(N_TOTAL, P, 0.6, 5L)
     bun   <- generate_data(cfg_ar)
     se2   <- max(0, 1 - cfg_df$h2)
     Yall  <- scale(Xall) %*% bun$B_true +
-             matrix(rnorm((N_TR+N_TE)*Kc, sd=sqrt(se2)), N_TR+N_TE, Kc)
+             matrix(rnorm(N_TOTAL*Kc, sd=sqrt(se2)), N_TOTAL, Kc)
+    tr <- seq_len(N_TR)
+    va <- if (N_VALID > 0) N_TR + seq_len(N_VALID) else integer(0)
+    te <- (N_TR + N_VALID + 1L):N_TOTAL
     list(
-      train  = list(X = Xall[seq_len(N_TR),  ], Y = Yall[seq_len(N_TR),  ]),
-      test   = list(X = Xall[-seq_len(N_TR), ], Y = Yall[-seq_len(N_TR), ]),
+      train  = list(X = Xall[tr, , drop=FALSE], Y = Yall[tr, , drop=FALSE]),
+      valid  = if (N_VALID > 0)
+                 list(X = Xall[va, , drop=FALSE], Y = Yall[va, , drop=FALSE]) else NULL,
+      test   = list(X = Xall[te, , drop=FALSE], Y = Yall[te, , drop=FALSE]),
       B_true = bun$B_true
     )
   }
@@ -228,16 +257,18 @@ safe_B <- function(expr, p, k)
 # eval_oos_r2/compute_f1.
 safe_B2 <- function(B, p, k) safe_B(if (is.null(B)) matrix(0, p, k) else B, p, k)
 
-# Oracle / ideal pick: among a model's candidate B's (its full parameter grid),
-# return the one with the best TRUE out-of-sample R² on the held-out test set.
-# This is the model-capacity ceiling — what the model would achieve if the
-# tuning parameter were chosen optimally instead of by a criterion. The
-# criterion-selected B is always included so oracle ≥ criterion by construction.
-pick_oracle <- function(cands, X_te, Y_te, p, k) {
+# Validation pick: among a model's candidate B's (its full parameter grid),
+# return the one with the best out-of-sample R² on the supplied SELECTION set —
+# the held-out validation set (X_sel/Y_sel = valid). The picked B is then scored
+# on the separate test set, so this is a SHIPPABLE selector (no test peeking),
+# unlike the removed oracle. Selection metric = mean r2_oos across isoforms;
+# within a config the ceiling h2 is constant so this is equivalent to picking on
+# the ceiling-normalized r2 used for reporting.
+pick_by_r2 <- function(cands, X_sel, Y_sel, p, k) {
   cands <- Filter(function(B) is.matrix(B) && nrow(B) == p && ncol(B) == k, cands)
   if (!length(cands)) return(matrix(0, p, k))
   r2 <- vapply(cands, function(B)
-    tryCatch(eval_oos_r2(B, X_te, Y_te), error = function(e) -Inf), numeric(1))
+    tryCatch(eval_oos_r2(B, X_sel, Y_sel), error = function(e) -Inf), numeric(1))
   cands[[which.max(r2)]]
 }
 
@@ -250,6 +281,9 @@ run_rep <- function(cfg_df, seed) {
   sp     <- make_splits(cfg_df, seed)
   X_tr   <- sp$train$X;  Y_tr <- sp$train$Y
   X_te   <- sp$test$X;   Y_te <- sp$test$Y
+  has_valid <- !is.null(sp$valid)
+  X_va   <- if (has_valid) sp$valid$X else NULL
+  Y_va   <- if (has_valid) sp$valid$Y else NULL
   B_true <- sp$B_true
   p      <- nrow(B_true)
   k      <- ncol(B_true)
@@ -273,23 +307,26 @@ run_rep <- function(cfg_df, seed) {
   # MVEnet (both EBIC and PUMAS) was consistently the worst performer and has
   # been dropped from the comparison.
 
-  # ── Tunable: SG_decoupled × {ebic, oracle} ───────────────────────────────
-  # EBIC pick ($B) + oracle over the stage-1 candidate grid ($B_per_combo).
+  # ── Tunable: SG_decoupled × {ebic, [valid]} ──────────────────────────────
+  # EBIC pick ($B); when a valid set is supplied, also a valid-tuned pick over
+  # the FULL joint (stage-1 × stage-2) candidate grid.
   message(sprintf("%s SG_decoupled start", cfg_label))
   t0 <- proc.time()["elapsed"]
   sgd <- tryCatch(
     ebic_grid_search_sg_decoupled(R, C, S, n,
       lambda_g_vals=LDC_VALS, lambda_s_vals=0,
+      lambda_refine_vals=LDC_REFINE_VALS,
       lambda_r=0.001, gamma=GAMMA, criterion="ebic",
       return_candidates=TRUE),
     error = function(e) NULL)
   B_ebic <- safe_B2(sgd$B, p, k)
-  rows[["sgd_ebic"]]   <- eval_row("SG_decoupled", "ebic", B_ebic, B_true, X_te, Y_te, t0)
-  # Oracle over the FULL joint (stage-1 × stage-2) grid; B_per_combo (assembled)
-  # and the EBIC B are included too so oracle ≥ ebic.
-  B_orac <- pick_oracle(c(sgd$B_joint_candidates, sgd$B_per_combo, list(sgd$B)),
-                        X_te, Y_te, p, k)
-  rows[["sgd_oracle"]] <- eval_row("SG_decoupled", "oracle", B_orac, B_true, X_te, Y_te, t0)
+  rows[["sgd_ebic"]] <- eval_row("SG_decoupled", "ebic", B_ebic, B_true, X_te, Y_te, t0)
+  if (has_valid) {
+    # Candidate pool: joint grid + assembled per-combo + the EBIC B.
+    B_val <- pick_by_r2(c(sgd$B_joint_candidates, sgd$B_per_combo, list(sgd$B)),
+                        X_va, Y_va, p, k)
+    rows[["sgd_valid"]] <- eval_row("SG_decoupled", "valid", B_val, B_true, X_te, Y_te, t0)
+  }
   message(sprintf("%s SG_decoupled done (%.1fs)", cfg_label,
                   as.numeric(proc.time()["elapsed"] - t0)))
 
@@ -298,12 +335,19 @@ run_rep <- function(cfg_df, seed) {
   # the dominant runtime cost. ebic_grid_search_mrce() (with return_candidates)
   # remains in the codebase, just not benchmarked.
 
-  # ── Tunable: UniEN × ebic ────────────────────────────────────────────────
+  # ── Tunable: UniEN × {ebic, [valid]} ─────────────────────────────────────
   message(sprintf("%s UniEN+ebic start", cfg_label))
   t0 <- proc.time()["elapsed"]
-  B  <- safe_B(
-    ebic_grid_search_univariate(R, C, S, n, nlambda=40, gamma=GAMMA)$B, p, k)
-  rows[["uni_ebic"]] <- eval_row("UniEN", "ebic", B, B_true, X_te, Y_te, t0)
+  uni <- tryCatch(
+    ebic_grid_search_univariate(R, C, S, n, gamma=GAMMA,
+                                return_candidates = has_valid),
+    error = function(e) NULL)
+  rows[["uni_ebic"]] <- eval_row("UniEN", "ebic", safe_B2(uni$B, p, k),
+                                 B_true, X_te, Y_te, t0)
+  if (has_valid) {
+    B_val <- pick_by_r2(c(uni$B_candidates, list(uni$B)), X_va, Y_va, p, k)
+    rows[["uni_valid"]] <- eval_row("UniEN", "valid", B_val, B_true, X_te, Y_te, t0)
+  }
   message(sprintf("%s UniEN+ebic done (%.1fs)", cfg_label,
                   as.numeric(proc.time()["elapsed"] - t0)))
 
@@ -317,19 +361,9 @@ run_rep <- function(cfg_df, seed) {
                     as.numeric(proc.time()["elapsed"] - t0)))
   }
 
-  # ── Fixed: SuSiE (univariate Bayesian, susieR::susie_rss per isoform) ─────
-  if (HAS_SUSIER) {
-    message(sprintf("%s SuSiE start", cfg_label))
-    t0 <- proc.time()["elapsed"]
-    B  <- safe_B(fit_susie(R, C, S, n, L=10L)$B, p, k)
-    rows[["susie"]] <- eval_row("SuSiE", "fixed", B, B_true, X_te, Y_te, t0)
-    message(sprintf("%s SuSiE done (%.1fs)", cfg_label,
-                    as.numeric(proc.time()["elapsed"] - t0)))
-  }
-
-  # ── SuSiE-inf REMOVED (per user request, 2026-05-31) ──────────────────────
-  # fit_susie_inf() (Python susieinf via reticulate) remains in the codebase,
-  # just not benchmarked.
+  # ── SuSiE REMOVED (per user request, 2026-06-03) ──────────────────────────
+  # We no longer compare against SuSiE. fit_susie() remains in the codebase,
+  # just not benchmarked. (SuSiE-inf was already removed 2026-05-31.)
 
   # ── MVSuSiE_SR REMOVED (per user request) ─────────────────────────────────
   # The two-stage select→ridge model is no longer benchmarked.

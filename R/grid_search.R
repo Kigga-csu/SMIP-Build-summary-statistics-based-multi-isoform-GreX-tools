@@ -479,10 +479,10 @@ ebic_grid_search_sg_explicit <- function(R, C, S, n,
 # so callers can audit per-isoform heterogeneity.
 
 ebic_grid_search_sg_decoupled <- function(R, C, S, n,
-                                           lambda_g_vals      = c(0.3, 0.2, 0.05, 0.01, 0.002),
+                                           lambda_g_vals      = c(0.20, 0.10, 0.05, 0.01, 0.002, 0.001),
                                            lambda_s_vals      = c(0),
                                            lambda_r           = 0.001,
-                                           lambda_refine_vals = c(0.2, 0.1, 0.01, 0.001),
+                                           lambda_refine_vals = c(0.2, 0.1, 0.05, 0.01, 0.001),
                                            alpha_refine       = c(0, 0.5, 1.0),
                                            gamma              = 1.0,
                                            df_method          = "row",
@@ -496,7 +496,7 @@ ebic_grid_search_sg_decoupled <- function(R, C, S, n,
   p <- nrow(C); K <- ncol(C)
 
   # When return_candidates=TRUE, collect EVERY joint (stage-1 × stage-2) fitted
-  # B (the full grid — e.g. 5 lambda_g × 12 (lambda_refine,alpha) = 60), so a
+  # B (the full grid — e.g. 6 lambda_g × 15 (lambda_refine,alpha) = 90), so a
   # caller with held-out data can form a true oracle over the whole grid. These
   # B's are already fitted internally (then discarded after per-column EBIC
   # assembly), so collecting them adds no extra fits. Opt-in keeps the default
@@ -703,35 +703,54 @@ ebic_grid_search_sg_decoupled <- function(R, C, S, n,
 # ── Univariate: per-column elastic net (no alpha concept; already per-col) ────
 
 ebic_grid_search_univariate <- function(R, C, S, n,
-                                         nlambda    = 50,
-                                         lmin_ratio = 0.01,
-                                         gamma      = 1.0,
-                                         df_method  = "element",
-                                         solver     = c("fista", "cd"),
-                                         verbose    = FALSE) {
+                                         lambda_vals = c(0.2, 0.1, 0.05, 0.01, 0.001),
+                                         alpha       = 0.5,
+                                         gamma       = 1.0,
+                                         df_method   = "element",
+                                         solver      = c("fista", "cd"),
+                                         verbose     = FALSE,
+                                         return_candidates = FALSE,
+                                         nlambda     = NULL,    # deprecated, ignored
+                                         lmin_ratio  = NULL) {  # deprecated, ignored
   solver <- match.arg(solver)
-  ls_max  <- lambda_max_sparse(C)
-  ls_grid <- build_lambda_grid(ls_max, nlambda, lmin_ratio)
+  # Fixed elastic-net grid, matched to SG_decoupled's Stage-2 parameterisation:
+  # one λ per grid point, split into (L1, L2) by a FIXED alpha (default 0.5), so
+  # L2 is never hand-tuned — it is pinned to (1 - alpha) of the same λ. The old
+  # data-adaptive pure-L1 path (λ_max(C) × lmin_ratio, nlambda points, L2=1e-3)
+  # is retired; nlambda/lmin_ratio remain only so legacy callers don't error.
+  if (!is.null(nlambda) || !is.null(lmin_ratio))
+    warning("ebic_grid_search_univariate: nlambda/lmin_ratio are deprecated and ",
+            "ignored; the grid is now `lambda_vals` with fixed `alpha`.")
 
   best_ebic   <- Inf
-  best_params <- list(lambda_l1 = ls_grid[1], lambda_l2 = 1e-3)
+  best_params <- list(lambda = lambda_vals[1], alpha = alpha,
+                      lambda_l1 = lambda_vals[1] * alpha,
+                      lambda_l2 = lambda_vals[1] * (1 - alpha))
   best_B      <- matrix(0, nrow(C), ncol(C))
+  # Optional candidate pool: each grid point's whole-B fit, for downstream
+  # selection on a held-out set (e.g. validation tuning). NULL B's skipped.
+  candidates  <- if (return_candidates) list() else NULL
 
-  for (ls in ls_grid) {
-    params <- list(lambda_l1 = ls, lambda_l2 = 1e-3, solver = solver)
+  for (lam in lambda_vals) {
+    ll1 <- lam * alpha; ll2 <- lam * (1 - alpha)
+    params <- list(lambda_l1 = ll1, lambda_l2 = ll2, solver = solver)
     res <- .ebic_fit(fit_univariate_en, R, C, S, n, params, gamma,
                      "ebic", list(), df_method)
     if (verbose)
-      cat(sprintf("  EN ls=%.5f  EBIC=%8.1f  R2=%.3f\n",
-                  ls, res$ebic, res$mean_r2))
+      cat(sprintf("  EN lambda=%.5f (l1=%.5f,l2=%.5f)  EBIC=%8.1f  R2=%.3f\n",
+                  lam, ll1, ll2, res$ebic, res$mean_r2))
+    if (return_candidates && !is.null(res$B))
+      candidates[[length(candidates) + 1L]] <- res$B
     if (!is.null(res$B) && res$ebic < best_ebic) {
       best_ebic   <- res$ebic
-      best_params <- params
+      best_params <- list(lambda = lam, alpha = alpha,
+                          lambda_l1 = ll1, lambda_l2 = ll2)
       best_B      <- res$B
     }
   }
 
-  list(B = best_B, best_params = best_params, best_ebic = best_ebic)
+  list(B = best_B, best_params = best_params, best_ebic = best_ebic,
+       B_candidates = candidates)
 }
 
 # ══════════════════════════════════════════════════════════════════════════════
